@@ -2,7 +2,7 @@ from cayal.comandos_base_datos import ComandosBaseDatos
 
 
 class ModeloConvertirDocumento:
-    MODULO_FACTURAS = 1400
+    MODULOS_FACTURAS = (21, 1400)
     MODULO_NOTAS_ENTREGADAS = 1316
     MODULO_PEDIDOS_MAYOREO = 967
 
@@ -64,7 +64,7 @@ class ModeloConvertirDocumento:
                 )
                 if nombre_real:
                     documento['Cliente'] = nombre_real
-                documento['BusinessEntityIDReal'] = business_entity_id_real
+                    documento['BusinessEntityIDReal'] = int(business_entity_id_real)
 
         return documento
 
@@ -72,8 +72,8 @@ class ModeloConvertirDocumento:
         documento = self.obtener_documento()
         if not documento:
             return None, 'No se encontró el documento seleccionado.'
-        if int(documento.get('ModuleID', 0) or 0) != self.MODULO_FACTURAS:
-            return None, 'El documento ya no pertenece al módulo 1400.'
+        if int(documento.get('ModuleID', 0) or 0) not in self.MODULOS_FACTURAS:
+            return None, 'El documento no pertenece a los módulos 21 o 1400.'
         if int(documento.get('Cancelado', 0) or 0) == 1:
             return None, 'La factura está cancelada.'
         if int(documento.get('Borrado', 0) or 0) == 1:
@@ -87,7 +87,20 @@ class ModeloConvertirDocumento:
                 'La factura está en proceso de actualización; espere a que '
                 'concluya antes de convertirla.'
             )
+        if int(documento.get('BusinessEntityID', 0) or 0) == 8179:
+            cliente_real = int(documento.get('BusinessEntityIDReal', 0) or 0)
+            if cliente_real <= 0 or cliente_real == 8179:
+                return None, (
+                    'No se pudo determinar un cliente real válido para el '
+                    'documento. Revise CustomerID en docDocumentExt antes '
+                    'de convertirlo.'
+                )
         return documento, None
+
+    def _cliente_conversion(self, documento):
+        if int(documento.get('BusinessEntityID', 0) or 0) == 8179:
+            return int(documento['BusinessEntityIDReal'])
+        return int(documento['BusinessEntityID'])
 
     def convertir(self, tipo):
         documento, error = self.validar_documento()
@@ -96,7 +109,7 @@ class ModeloConvertirDocumento:
 
         if tipo == 'Nota entregada':
             return self._convertir_nota_entregada(documento)
-        if tipo == 'Pedido mayoreo':
+        if tipo == 'Documento o Cotización':
             return self._convertir_pedido_mayoreo(documento)
         return {'ok': False, 'mensaje': 'Tipo de conversión no válido.'}
 
@@ -118,7 +131,7 @@ class ModeloConvertirDocumento:
 
         comentarios = self._comentarios_con_sucursal(documento)
         titulo = str(documento.get('Title') or '')
-        folio_original = str(documento.get('Folio') or '')
+        folio_original = str(documento.get('DocFolio') or '')
 
         self.base_de_datos.command(
             """
@@ -126,7 +139,7 @@ class ModeloConvertirDocumento:
                 SELECT 1
                 FROM dbo.docDocument D
                 WHERE D.DocumentID = ?
-                  AND D.ModuleID = 1400
+                  AND D.ModuleID IN (21, 1400)
                   AND D.CancelledOn IS NULL
                   AND D.DeletedOn IS NULL
                   AND ISNULL(D.ExportID, 0) = 1
@@ -141,20 +154,14 @@ class ModeloConvertirDocumento:
             BEGIN
                 IF ? = 8179
                 BEGIN
-                    UPDATE D
-                       SET BusinessEntityID = X.CustomerID
-                    FROM dbo.docDocumentExt X
-                    INNER JOIN dbo.docDocument D
-                        ON X.IDExtra = D.DocumentID
-                    WHERE X.IDExtra = ?;
-
                     UPDATE dbo.docDocumentExt
                        SET CustomerID = 0
                     WHERE IDExtra = ?;
                 END;
 
                 UPDATE dbo.docDocument
-                   SET PrintedOn = GETDATE(),
+                   SET BusinessEntityID = ?,
+                       PrintedOn = GETDATE(),
                        Comments = ?,
                        Title = ?,
                        ModuleID = 967,
@@ -179,12 +186,12 @@ class ModeloConvertirDocumento:
                 self.document_id,
                 int(documento.get('BusinessEntityID', 0) or 0),
                 self.document_id,
-                self.document_id,
-                ' Folio Original: FM{}-{}'.format(
+                self._cliente_conversion(documento),
+                ' Folio Original: {}-{}'.format(
                     folio_original,
                     comentarios,
                 ),
-                '{}-FM{}'.format(titulo, folio_original),
+                '{}-{}'.format(titulo, folio_original),
                 self.user_id,
                 folio_siguiente,
                 self.document_id,
@@ -222,7 +229,8 @@ class ModeloConvertirDocumento:
         self.base_de_datos.command(
             """
             UPDATE dbo.docDocument
-               SET PrintedOn = GETDATE(),
+               SET BusinessEntityID = ?,
+                   PrintedOn = GETDATE(),
                    PrintedBy = ?,
                    Comments = ?,
                    ModuleID = 1316,
@@ -239,7 +247,7 @@ class ModeloConvertirDocumento:
                    UserID = NULL,
                    DateCost = GETDATE()
              WHERE DocumentID = ?
-               AND ModuleID = 1400
+               AND ModuleID IN (21, 1400)
                AND CancelledOn IS NULL
                AND DeletedOn IS NULL
                AND ISNULL(ExportID, 0) = 1
@@ -252,6 +260,7 @@ class ModeloConvertirDocumento:
                );
             """,
             (
+                self._cliente_conversion(documento),
                 self.user_id,
                 nuevo_comentario,
                 self.user_id,

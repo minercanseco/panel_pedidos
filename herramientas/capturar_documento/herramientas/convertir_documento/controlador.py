@@ -1,5 +1,5 @@
 class ControladorConvertirDocumento:
-    OPCIONES = ('Nota entregada', 'Pedido mayoreo')
+    OPCIONES = ('Nota entregada', 'Documento o Cotización')
 
     def __init__(self, interfaz, modelo):
         self._interfaz = interfaz
@@ -55,7 +55,7 @@ class ControladorConvertirDocumento:
         )
         if tipo not in self.OPCIONES:
             self._ventanas.mostrar_mensaje(
-                'Seleccione Nota entregada o Pedido mayoreo.',
+                'Seleccione Nota entregada o Documento o Cotización.',
                 tipo='error',
             )
             return

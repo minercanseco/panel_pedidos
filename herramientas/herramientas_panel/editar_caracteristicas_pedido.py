@@ -1,4 +1,10 @@
 import tkinter as tk
+import ttkbootstrap as ttk
+from pathlib import Path
+from PIL import Image, ImageTk
+from queue import Queue, Empty
+from threading import Thread
+from herramientas.herramientas_panel import ubicacion_provisional_pedido as ubicacion_pedido
 from datetime import datetime, timedelta, date, time
 
 from cayal.ventanas import Ventanas
@@ -25,6 +31,14 @@ class EditarCaracteristicasPedido:
 
         self.info_pedido['CommentsOrder'] = comments
 
+        self._ubicacion_pendiente = None
+        self._error_ubicacion = None
+        try:
+            self._ubicacion_original = ubicacion_pedido.cargar(self._base_de_datos, self._order_document_id)
+            self.info_pedido.update(self._ubicacion_original)
+        except Exception:
+            self._ubicacion_original = {}
+            self._error_ubicacion = 'No se pudo cargar la ubicación provisional. Verifique las migraciones de ubicación y la conexión.'
         self.parametros_pedido = {}
 
         self._cargar_componentes_forma()
@@ -42,9 +56,90 @@ class EditarCaracteristicasPedido:
         if self.info_pedido['RelatedOrderID'] != 0:
             self._bloquear_componentes_segun_tipo_pedido(self._ventanas.obtener_input_componente('cbx_tipo'))
             self._ventanas.bloquear_componente('btn_guardar')
+            self._ventanas.bloquear_componente('btn_mapa')
 
 
         self._ventanas.configurar_ventana_ttkbootstrap(titulo='Editar caracteristicas', master=self._master, bloquear=False)
+
+    def _direccion_y_entrega_seleccionadas(self):
+        direccion = self._ventanas.obtener_input_componente('cbx_direccion')
+        entrega = self._ventanas.obtener_input_componente('cbx_entrega')
+        address_id = next((r['AddressDetailID'] for r in self._consulta_direcciones if r['AddressName'] == direccion), None)
+        delivery_id = next((r['DeliveryTypesID'] for r in self._consulta_tipos_entrega if r['DeliveryTypesName'] == entrega), None)
+        return address_id, delivery_id
+
+    def _editar_ubicacion_provisional(self):
+        if self._error_ubicacion:
+            self._ventanas.mostrar_mensaje(self._error_ubicacion)
+            return
+        address_id, delivery_id = self._direccion_y_entrega_seleccionadas()
+        if not address_id or delivery_id != 1:
+            self._ventanas.mostrar_mensaje('Seleccione una dirección y entrega a domicilio.')
+            return
+        popup = self._ventanas.crear_popup_ttkbootstrap()
+        popup.title('Ubicación provisional del pedido')
+        frame = ttk.Frame(popup, padding=12)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='Enlace de Google Maps:').pack(anchor='w')
+        entry = ttk.Entry(frame, width=65)
+        entry.pack(fill='x', pady=8)
+        values = self._ubicacion_original if self._ubicacion_original.get('AddressDetailID') == address_id else {}
+        if self._ubicacion_pendiente and self._ubicacion_pendiente['address_id'] == address_id:
+            values = self._ubicacion_pendiente['values']
+        link = values.get('ProvisionalMapsUrl') or ''
+        if not link and values.get('ProvisionalLatitude') is not None and values.get('ProvisionalLongitude') is not None:
+            link = ubicacion_pedido.enlace_mapa({'Latitude': values['ProvisionalLatitude'], 'Longitude': values['ProvisionalLongitude']})
+        entry.insert(0, link)
+        buttons = ttk.Frame(frame)
+        buttons.pack(anchor='e')
+        results = Queue()
+        busy = False
+
+        def poll():
+            if not popup.winfo_exists():
+                return
+            try:
+                values, error = results.get_nowait()
+            except Empty:
+                popup.after(100, poll)
+                return
+            nonlocal busy
+            busy = False
+            accept.configure(state='normal', text='Aceptar')
+            if error:
+                self._ventanas.mostrar_mensaje(str(error))
+                return
+            if self._direccion_y_entrega_seleccionadas() != (address_id, delivery_id):
+                self._ventanas.mostrar_mensaje('La dirección cambió. Vuelva a abrir la ubicación provisional.')
+                return
+            self._ubicacion_pendiente = {'address_id': address_id, 'values': values}
+            self._ventanas.componentes_forma['btn_mapa'].configure(bootstyle='primary' if values.get('ProvisionalMapsUrl') else 'light')
+            popup.destroy()
+
+        def accept_link():
+            nonlocal busy
+            if busy:
+                return
+            text = entry.get()
+            busy = True
+            accept.configure(state='disabled', text='Consultando…')
+            def resolve():
+                try:
+                    results.put((ubicacion_pedido.desde_enlace(text), None))
+                except Exception as error:
+                    results.put((None, error))
+            Thread(target=resolve, daemon=True).start()
+            popup.after(100, poll)
+
+        accept = ttk.Button(buttons, text='Aceptar', command=accept_link)
+        accept.pack(side='left', padx=4)
+        ttk.Button(buttons, text='Cancelar', command=popup.destroy, bootstyle='danger').pack(side='left')
+        popup.bind('<Escape>', lambda event: popup.destroy())
+        popup.bind('<Return>', lambda event: accept_link())
+        entry.focus_set()
+        popup.transient(self._master)
+        popup.grab_set()
+        self._master.wait_window(popup)
 
     def _crear_columnas_tabla(self):
         return [
@@ -125,11 +220,28 @@ class EditarCaracteristicasPedido:
                 5,
                 None,
             ),
-            'btn_guardar': ('frame_botones', 'primary', 'Guardar', None),
-            'btn_cancelar': ('frame_botones', 'danger', 'Cancelar', None),
         }
         self._ventanas.crear_componentes(componentes)
         self._ventanas.ajustar_ancho_componente('txt_comentario', 63)
+        herramientas = [
+            {'nombre_icono': 'Save32.ico', 'etiqueta': 'Aceptar', 'nombre': 'btn_guardar', 'comando': self._guardar_parametros_pedido},
+            {'nombre_icono': 'Cancel32.ico', 'etiqueta': 'Cancelar', 'nombre': 'btn_cancelar', 'comando': self._master.destroy},
+        ]
+        self._barra_ubicacion = self._ventanas.crear_barra_herramientas(herramientas, 'frame_botones')
+        frame = self._ventanas.componentes_forma['frame_botones']
+        self._icono_mapa = ImageTk.PhotoImage(Image.open(Path(__file__).with_name('map.ico')))
+        mapa = ttk.Button(frame, name='btn_mapa', image=self._icono_mapa, width=10,
+                          bootstyle='light', command=self._editar_ubicacion_provisional)
+        mapa.grid(row=0, column=2, padx=5, pady=(5, 0))
+        ttk.Label(frame, text='Ubicación provisional', font=('Consolas', 7, 'bold')).grid(row=1, column=2)
+        self._ventanas.componentes_forma['btn_mapa'] = mapa
+        if self._ubicacion_original.get('ProvisionalMapsUrl') or self._ubicacion_original.get('ProvisionalLatitude') is not None:
+            mapa.configure(bootstyle='primary')
+
+        for herramienta in herramientas:
+            nombre = herramienta['nombre']
+            self._ventanas.componentes_forma[nombre] = frame.nametowidget(nombre)
+
 
     def _cargar_eventos(self):
         eventos = {
@@ -800,8 +912,21 @@ class EditarCaracteristicasPedido:
             if order_delivery_type_id == 2:
                 self._actualizar_horario_de_viene()
 
+            try:
+                valores_ubicacion = ubicacion_pedido.para_guardar(
+                    self._ubicacion_original, self._ubicacion_pendiente,
+                    self.parametros_pedido.get('AddressDetailID'), order_delivery_type_id)
+            except ValueError as error:
+                self._ventanas.mostrar_mensaje(str(error))
+                return
+            self.parametros_pedido.update(valores_ubicacion)
+
             # Actualiza docDocumentOrderCayal con los valores calculados
-            self._actualizar_docdocument_order_cayal(self._order_document_id, self.parametros_pedido)
+            try:
+                self._actualizar_docdocument_order_cayal(self._order_document_id, self.parametros_pedido)
+            except Exception:
+                self._ventanas.mostrar_mensaje('No se pudieron guardar las características. Los cambios permanecen en la ventana; intente nuevamente.')
+                return
 
             # para el caso de anexo o cambio hay que marcarlos como urgentes...
             if tipo_pedido in ('Anexo', 'Cambio'):
@@ -916,6 +1041,7 @@ class EditarCaracteristicasPedido:
                 self._order_document_id
             ) or []
             if consulta_final:
+                consulta_final[0].update(valores_ubicacion)
                 self._actualizar_bitacora(consulta_final[0])
 
             self._master.destroy()
@@ -960,6 +1086,7 @@ class EditarCaracteristicasPedido:
             'DocumentTypeID': (46,'Tipo documento actualizado:', self._consulta_tipo_documentos, 'Value', 'ID'),
             'OrderDeliveryCost': (47,'Costo de envío actualizado:', None, None, None),
             'DepotID': (27, 'Sucursal actualizada:', self._consulta_sucursales, 'DepotName', 'DepotID'),
+            'ProvisionalMapsUrl': (30, 'Ubicación provisional actualizada:', None, None, None),
             'PaymentConfirmedID': (59, 'Confirmación de pago actualizada:', None, None, None),
         }
         user_name = self._base_de_datos.buscar_nombre_de_usuario(self._user_id)

@@ -1,7 +1,5 @@
 import tkinter as tk
 import ttkbootstrap as ttk
-from pathlib import Path
-from PIL import Image, ImageTk
 from queue import Queue, Empty
 from threading import Thread
 from herramientas.herramientas_panel import ubicacion_provisional_pedido as ubicacion_pedido
@@ -226,21 +224,15 @@ class EditarCaracteristicasPedido:
         herramientas = [
             {'nombre_icono': 'Save32.ico', 'etiqueta': 'Aceptar', 'nombre': 'btn_guardar', 'comando': self._guardar_parametros_pedido},
             {'nombre_icono': 'Cancel32.ico', 'etiqueta': 'Cancelar', 'nombre': 'btn_cancelar', 'comando': self._master.destroy},
+            {'nombre_icono': 'map.ico', 'etiqueta': 'Ubicación provisional', 'nombre': 'btn_mapa', 'comando': self._editar_ubicacion_provisional},
         ]
         self._barra_ubicacion = self._ventanas.crear_barra_herramientas(herramientas, 'frame_botones')
         frame = self._ventanas.componentes_forma['frame_botones']
-        self._icono_mapa = ImageTk.PhotoImage(Image.open(Path(__file__).with_name('map.ico')))
-        mapa = ttk.Button(frame, name='btn_mapa', image=self._icono_mapa, width=10,
-                          bootstyle='light', command=self._editar_ubicacion_provisional)
-        mapa.grid(row=0, column=2, padx=5, pady=(5, 0))
-        ttk.Label(frame, text='Ubicación provisional', font=('Consolas', 7, 'bold')).grid(row=1, column=2)
-        self._ventanas.componentes_forma['btn_mapa'] = mapa
-        if self._ubicacion_original.get('ProvisionalMapsUrl') or self._ubicacion_original.get('ProvisionalLatitude') is not None:
-            mapa.configure(bootstyle='primary')
-
         for herramienta in herramientas:
             nombre = herramienta['nombre']
             self._ventanas.componentes_forma[nombre] = frame.nametowidget(nombre)
+        if self._ubicacion_original.get('ProvisionalMapsUrl') or self._ubicacion_original.get('ProvisionalLatitude') is not None:
+            self._ventanas.componentes_forma['btn_mapa'].configure(bootstyle='primary')
 
 
     def _cargar_eventos(self):

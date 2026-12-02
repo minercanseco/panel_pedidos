@@ -86,6 +86,7 @@ class ControladorSaldarCartera:
         self._consulta_terminales_bancarias = []
         self._consulta_documentos = None
 
+        self._orden_seleccion = []
         self._documentos_seleccionados = []
         self._documentos_seleccionados_previo = []
 
@@ -105,6 +106,7 @@ class ControladorSaldarCartera:
         )
         self._cliente.debt = deuda_actual
 
+        self._orden_seleccion.clear()
         self._interfaz.rellenar_tabla(consulta)
 
         cliente = self._utilerias.limitar_caracteres(self._cliente.official_name,25)
@@ -122,6 +124,7 @@ class ControladorSaldarCartera:
 
     def _reiniciar_estado_despues_de_cobro(self):
         """Elimina importes y selecciones pertenecientes al cobro anterior."""
+        self._orden_seleccion.clear()
         self._documentos_seleccionados.clear()
         self._documentos_seleccionados_previo.clear()
         self._interfaz.ventanas.limpiar_seleccion_treeview(
@@ -152,8 +155,25 @@ class ControladorSaldarCartera:
 
     ## funcionalidades de eventos
 
+    def _obtener_seleccion_ordenada(self):
+        """Conserva las filas elegidas y agrega las nuevas al final.
+
+        Una selección simultánea (rango o teclado) agrega sus filas en el
+        orden de la tabla. Una fila retirada y elegida otra vez va al final.
+        """
+        filas = self._interfaz.ventanas.obtener_seleccion_filas_treeview(
+            'tvw_tabla_documentos'
+        ) or ()
+        seleccion = set(filas)
+        self._orden_seleccion[:] = [
+            fila for fila in self._orden_seleccion if fila in seleccion
+        ]
+        anteriores = set(self._orden_seleccion)
+        self._orden_seleccion.extend(fila for fila in filas if fila not in anteriores)
+        return list(self._orden_seleccion)
+
     def _seleccionar_documento(self):
-        filas_seleccionadas = self._interfaz.ventanas.obtener_seleccion_filas_treeview('tvw_tabla_documentos')
+        filas_seleccionadas = self._obtener_seleccion_ordenada()
         if not filas_seleccionadas:
             return
 
@@ -410,9 +430,10 @@ class ControladorSaldarCartera:
         self._interfaz.ventanas.desbloquear_forma()
 
         filas = self._interfaz.ventanas.obtener_filas_treeview('tvw_tabla_documentos')
-        filas_seleccionadas = self._interfaz.ventanas.obtener_seleccion_filas_treeview('tvw_tabla_documentos')
+        filas_seleccionadas = self._obtener_seleccion_ordenada()
 
         if not conservar_seleccion:
+            self._orden_seleccion.clear()
             self._interfaz.ventanas.limpiar_seleccion_treeview('tvw_tabla_documentos')
 
         for fila in filas:

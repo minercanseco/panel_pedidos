@@ -4,12 +4,12 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from capturar_documento.herramientas.cobro_rapido.division_cobro import importe, validar_division, guardar_ediciones, _sql_fiscal
+from herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro import importe, validar_division, guardar_ediciones, _sql_fiscal
 
 
 class DivisionTests(unittest.TestCase):
     def setUp(self):
-        parche = patch('capturar_documento.herramientas.cobro_rapido.division_cobro.ejecutar_lote',
+        parche = patch('herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro.ejecutar_lote',
                        side_effect=lambda base, sql, params: base.command(sql, params))
         self.addCleanup(parche.stop)
         parche.start()
@@ -118,7 +118,7 @@ class DivisionTests(unittest.TestCase):
         self.assertFalse(c._cobrando)
 
     def test_diagnosticos_separados_y_validaciones_solo_division(self):
-        from capturar_documento.herramientas.cobro_rapido.division_cobro import SQL_EDITAR
+        from herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro import SQL_EDITAR
         self.assertNotIn('otra moneda o importe no conciliado', SQL_EDITAR)
         self.assertLess(SQL_EDITAR.index('IF @NuevoMonto>0'),
                         SQL_EDITAR.index('IF @ImporteOperacion<>@Original'))
@@ -147,7 +147,7 @@ class DivisionTests(unittest.TestCase):
                 self.assertNotIn('THROW 50104', sql)
 
     def test_nuevo_cobro_con_usuario_y_aplicacion_verificados(self):
-        from capturar_documento.herramientas.cobro_rapido.division_cobro import SQL_EDITAR
+        from herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro import SQL_EDITAR
         self.assertIn('OUTPUT INSERTED.FinancialOperationID INTO @OperacionesNuevas', SQL_EDITAR)
         self.assertIn('THEN @Usuario ELSE CreatedBy END', SQL_EDITAR)
         self.assertIn('THROW 50111', SQL_EDITAR)
@@ -186,6 +186,19 @@ class DivisionTests(unittest.TestCase):
         self.assertEqual(actualizada['Monto'], '750')
         self.assertEqual(editor._divisiones, {12: -1})
 
+    def test_importaciones_resuelven_desde_raiz_del_panel(self):
+        import importlib.util
+        carpeta = Path(__file__).resolve().parents[1]
+        prefijo = 'herramientas.capturar_documento.herramientas.cobro_rapido.'
+        for archivo in carpeta.glob('*.py'):
+            for nodo in ast.walk(ast.parse(archivo.read_text())):
+                if not isinstance(nodo, ast.ImportFrom) or not nodo.module:
+                    continue
+                with self.subTest(archivo=archivo.name, modulo=nodo.module):
+                    self.assertFalse(nodo.module.startswith('capturar_documento.'))
+                    if nodo.module.startswith(prefijo):
+                        self.assertIsNotNone(importlib.util.find_spec(nodo.module))
+
     def test_sintaxis(self):
         for p in Path(__file__).resolve().parents[1].glob('*.py'):
             ast.parse(p.read_text(), filename=str(p))
@@ -193,7 +206,7 @@ class DivisionTests(unittest.TestCase):
 
 class EjecucionLoteTests(unittest.TestCase):
     def test_confirma_solo_despues_de_consumir_todos_los_resultados(self):
-        from capturar_documento.herramientas.cobro_rapido.division_cobro import ejecutar_lote
+        from herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro import ejecutar_lote
         conexion = Mock()
         cursor = conexion.cursor.return_value
         cursor.nextset.side_effect = [True, True, False]
@@ -207,7 +220,7 @@ class EjecucionLoteTests(unittest.TestCase):
         conexion.close.assert_called_once()
 
     def test_error_tardio_revierte_y_no_confirma(self):
-        from capturar_documento.herramientas.cobro_rapido.division_cobro import ejecutar_lote
+        from herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro import ejecutar_lote
         conexion = Mock()
         cursor = conexion.cursor.return_value
         cursor.nextset.side_effect = [True, RuntimeError('falló el cobro adicional')]

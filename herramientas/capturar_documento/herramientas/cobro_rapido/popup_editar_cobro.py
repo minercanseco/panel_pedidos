@@ -1,5 +1,5 @@
 import tkinter as tk
-from capturar_documento.herramientas.cobro_rapido.terminales_cobro import buscar_terminales, referencia_terminal, terminal_por_referencia, habilitar_seleccion_terminal
+from herramientas.capturar_documento.herramientas.cobro_rapido.terminales_cobro import buscar_terminales, referencia_terminal, terminal_por_referencia, habilitar_seleccion_terminal
 from cayal.ventanas import  Ventanas
 
 

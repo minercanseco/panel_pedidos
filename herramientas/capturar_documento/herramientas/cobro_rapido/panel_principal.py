@@ -1,8 +1,8 @@
 import tkinter as tk
 from cayal.ventanas import Ventanas
 
-from capturar_documento.herramientas.cobro_rapido.editar_cobro import EditarCobros
-from capturar_documento.herramientas.cobro_rapido.registro_vouchers import RegistroVouchers
+from herramientas.capturar_documento.herramientas.cobro_rapido.editar_cobro import EditarCobros
+from herramientas.capturar_documento.herramientas.cobro_rapido.registro_vouchers import RegistroVouchers
 
 class PanelPrincipal:
     def __init__(self, master, base_de_datos, utilerias, parametros):

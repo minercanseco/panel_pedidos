@@ -20,7 +20,7 @@ def validar_division(original, nuevo):
 
 
 def _sql_fiscal(document_id, operation_id):
-    from capturar_documento.herramientas.cobro_rapido.fiscal_division_cobro import SQL_IMPUESTOS, SQL_COMPLEMENTO
+    from herramientas.capturar_documento.herramientas.cobro_rapido.fiscal_division_cobro import SQL_IMPUESTOS, SQL_COMPLEMENTO
     capturas = [(SQL_IMPUESTOS, (document_id, operation_id)),
                 (SQL_COMPLEMENTO, (operation_id, document_id))]
     bloques = []

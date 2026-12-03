@@ -1,8 +1,8 @@
 import tkinter as tk
 from tkinter import simpledialog
-from capturar_documento.herramientas.cobro_rapido.division_cobro import importe, validar_division, guardar_ediciones
+from herramientas.capturar_documento.herramientas.cobro_rapido.division_cobro import importe, validar_division, guardar_ediciones
 from cayal.ventanas import Ventanas
-from capturar_documento.herramientas.cobro_rapido.popup_editar_cobro import ActualizarCobro
+from herramientas.capturar_documento.herramientas.cobro_rapido.popup_editar_cobro import ActualizarCobro
 
 class EditarCobros:
 

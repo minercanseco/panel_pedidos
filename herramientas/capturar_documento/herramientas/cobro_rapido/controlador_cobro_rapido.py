@@ -1,11 +1,11 @@
 import datetime
-from capturar_documento.herramientas.cobro_rapido.terminales_cobro import buscar_terminales, referencia_terminal, terminal_por_referencia, habilitar_seleccion_terminal
+from herramientas.capturar_documento.herramientas.cobro_rapido.terminales_cobro import buscar_terminales, referencia_terminal, terminal_por_referencia, habilitar_seleccion_terminal
 
 from cayal.comandos_base_datos import ComandosBaseDatos
 from cayal.util import Utilerias
 from cayal.cobros import Cobros
 
-from capturar_documento.herramientas.cobro_rapido.abrir_cajon import CajonCobro
+from herramientas.capturar_documento.herramientas.cobro_rapido.abrir_cajon import CajonCobro
 
 class ControladorCobroRapido:
     def __init__(

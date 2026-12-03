@@ -1,7 +1,7 @@
 
-from capturar_documento.herramientas.cobro_rapido.controlador_cobro_rapido import ControladorCobroRapido
-from capturar_documento.herramientas.cobro_rapido.interfaz_cobro_rapido import InterfazCobroRapido
-from capturar_documento.herramientas.cobro_rapido.panel_principal import PanelPrincipal
+from herramientas.capturar_documento.herramientas.cobro_rapido.controlador_cobro_rapido import ControladorCobroRapido
+from herramientas.capturar_documento.herramientas.cobro_rapido.interfaz_cobro_rapido import InterfazCobroRapido
+from herramientas.capturar_documento.herramientas.cobro_rapido.panel_principal import PanelPrincipal
 from cayal.impuestos import Impuestos
 from cayal.util import Utilerias
 

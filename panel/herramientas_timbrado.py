@@ -52,7 +52,10 @@ class HerramientasTimbrado:
              'hotkey': None, 'comando': self._capturado_vs_producido},
 
             {'nombre_icono': 'asignar.ico', 'etiqueta': 'Asociar', 'nombre': 'asociar_pedido_a_cliente',
-             'hotkey': None, 'comando': self._asociar_pedido_a_cliente}
+             'hotkey': None, 'comando': self._asociar_pedido_a_cliente},
+
+            {'nombre_icono': 'asignar.ico', 'etiqueta': 'Anexo a pedido', 'nombre': 'anexo_a_pedido',
+             'hotkey': None, 'comando': self._anexo_a_pedido}
 
         ]
 
@@ -101,6 +104,29 @@ class HerramientasTimbrado:
             return
 
         return filas
+
+    def _anexo_a_pedido(self):
+        try:
+            self._pausar_autorefresco()
+            fila = self._obtener_valores_fila_pedido_seleccionado()
+            if not fila:
+                return
+
+            order_document_id = int(fila['OrderDocumentID'])
+            afectados = self._modelo.convertir_anexo_a_pedido(order_document_id)
+            if afectados:
+                self._ventanas.mostrar_mensaje('Pedido actualizado correctamente.')
+            else:
+                self._ventanas.mostrar_mensaje(
+                    'Solo aplica a órdenes de hoy con OrderTypeID=1 y estado Por timbrar (3).'
+                )
+        except Exception as error:
+            self._ventanas.mostrar_mensaje(f'No fue posible actualizar el pedido: {error}')
+        finally:
+            try:
+                self._rellenar_tabla()
+            finally:
+                self._reanudar_autorefresco()
 
     def _asociar_pedido_a_cliente(self):
 

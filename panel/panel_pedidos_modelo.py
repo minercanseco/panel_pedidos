@@ -1299,6 +1299,22 @@ class ModeloPanelPedidos:
             'RelatedOrderID provoca inconsistencias en logística y panel.'
         )
 
+    def convertir_anexo_a_pedido(self, order_document_id):
+        """Desvincula únicamente órdenes elegibles al momento de actualizar."""
+        return self.base_de_datos.command(
+            """
+            UPDATE docDocumentOrderCayal
+            SET RelatedOrderID = 0, OrderTypeID = 1
+            WHERE OrderDocumentID = ?
+              AND OrderTypeID = 1
+              AND StatusID = 3
+              AND DeliveryPromise >= CONVERT(date, GETDATE())
+              AND DeliveryPromise < DATEADD(day, 1, CONVERT(date, GETDATE()));
+            SELECT @@ROWCOUNT AS Afectados;
+            """,
+            (order_document_id,),
+        )
+
     def buscar_pedido_por_id(self, order_document_id):
         resultado = self.base_de_datos.fetchall(
             """

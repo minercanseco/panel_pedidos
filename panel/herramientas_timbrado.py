@@ -54,7 +54,7 @@ class HerramientasTimbrado:
             {'nombre_icono': 'asignar.ico', 'etiqueta': 'Asociar', 'nombre': 'asociar_pedido_a_cliente',
              'hotkey': None, 'comando': self._asociar_pedido_a_cliente},
 
-            {'nombre_icono': 'asignar.ico', 'etiqueta': 'Anexo a pedido', 'nombre': 'anexo_a_pedido',
+            {'nombre_icono': 'AccountingSearch32.ico', 'etiqueta': 'Anexo a pedido', 'nombre': 'anexo_a_pedido',
              'hotkey': None, 'comando': self._anexo_a_pedido}
 
         ]
@@ -118,7 +118,7 @@ class HerramientasTimbrado:
                 self._ventanas.mostrar_mensaje('Pedido actualizado correctamente.')
             else:
                 self._ventanas.mostrar_mensaje(
-                    'Solo aplica a órdenes de hoy con OrderTypeID=1 y estado Por timbrar (3).'
+                    'Solo aplica a anexos con fecha de entrega de hoy y estado Por timbrar.'
                 )
         except Exception as error:
             self._ventanas.mostrar_mensaje(f'No fue posible actualizar el pedido: {error}')

@@ -1306,7 +1306,7 @@ class ModeloPanelPedidos:
             UPDATE docDocumentOrderCayal
             SET RelatedOrderID = 0, OrderTypeID = 1
             WHERE OrderDocumentID = ?
-              AND OrderTypeID = 1
+              AND OrderTypeID = 2
               AND StatusID = 3
               AND DeliveryPromise >= CONVERT(date, GETDATE())
               AND DeliveryPromise < DATEADD(day, 1, CONVERT(date, GETDATE()));

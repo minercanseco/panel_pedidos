@@ -26,6 +26,37 @@ class ResumenPanelTest(unittest.TestCase):
     def resumir(self, filas):
         return self.modelo.resumir_pedidos(filas, self.ahora)
 
+    def test_resumen_con_fecha_consulta_procedimiento_y_no_filas_locales(self):
+        controlador = object.__new__(ControladorPanelPedidos)
+        controlador._modelo = self.modelo
+        ventanas = Mock()
+        ventanas.obtener_input_componente.return_value = '2026-12-03'
+        controlador._interfaz = SimpleNamespace(ventanas=ventanas)
+        self.modelo.base_de_datos = Mock()
+        self.modelo.base_de_datos.fetchall.return_value = [{
+            'total': 8, 'pedidos': 4, 'anexos': 2, 'cambios': 1,
+            'cancelados': 1, 'en_tiempo': 3, 'proximos': 2, 'retrasados': 1,
+        }]
+        self.modelo.resumir_pedidos = Mock(side_effect=AssertionError('Cálculo local'))
+        controlador._actualizar_resumen()
+        self.modelo.base_de_datos.fetchall.assert_called_once_with(
+            'EXEC dbo.sp_ResumenPanelPedidos @Fecha = ?', ('2026-12-03',)
+        )
+        ventanas.insertar_input_componente.assert_any_call(
+            'lbl_resumen_total', 'Registros: 8'
+        )
+        ventanas.insertar_input_componente.assert_any_call(
+            'lbl_resumen_anexos', 'Anexos: 2'
+        )
+        self.assertEqual(ventanas.insertar_input_componente.call_count, 8)
+
+    def test_resumen_procedimiento_sin_resultados_limpia_contadores(self):
+        self.modelo.base_de_datos = Mock()
+        self.modelo.base_de_datos.fetchall.return_value = []
+        resumen = self.modelo.obtener_resumen_pedidos('2026-12-03')
+        self.assertEqual(len(resumen), 10)
+        self.assertTrue(all(valor == 0 for valor in resumen.values()))
+
     def test_categorias_excluyentes_no_restan_cancelados_dos_veces(self):
         filas = [self.pedido(), self.pedido(OrderTypeID=2),
                  self.pedido(OrderTypeID=3), self.pedido(Cancelado=1),
@@ -77,6 +108,7 @@ class ResumenPanelTest(unittest.TestCase):
         controlador = object.__new__(ControladorPanelPedidos)
         controlador._modelo = self.modelo
         ventanas = Mock()
+        ventanas.obtener_input_componente.return_value = None
         controlador._interfaz = SimpleNamespace(ventanas=ventanas)
         controlador._colorear_filas_panel_horarios(actualizar_resumen=True)
         for clave, texto in (('total', 'Registros: 384'), ('pedidos', 'Pedidos netos: 300'),
@@ -127,6 +159,7 @@ class ResumenPanelTest(unittest.TestCase):
         controlador = object.__new__(ControladorPanelPedidos)
         controlador._modelo = self.modelo
         ventanas = Mock()
+        ventanas.obtener_input_componente.return_value = None
         tabla = Mock()
         ventanas.componentes_forma = {'tbv_pedidos': tabla}
         controlador._interfaz = SimpleNamespace(ventanas=ventanas)

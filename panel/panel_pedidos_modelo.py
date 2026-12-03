@@ -47,6 +47,20 @@ class ModeloPanelPedidos:
     def buscar_pedidos(self, fecha_entrega):
         return self.base_de_datos.buscar_pedidos_panel_captura_cayal(fecha_entrega)
 
+    def obtener_resumen_pedidos(self, fecha):
+        """Consulta únicamente los contadores globales de la fecha indicada."""
+        resultado = self.base_de_datos.fetchall(
+            'EXEC dbo.sp_ResumenPanelPedidos @Fecha = ?', (fecha,)
+        ) or []
+        fila = resultado[0] if resultado else {}
+        return {
+            clave: int(fila.get(clave) or 0)
+            for clave in (
+                'total', 'pedidos', 'anexos', 'cambios', 'cancelados',
+                'pendientes', 'en_tiempo', 'proximos', 'retrasados', 'sin_horario',
+            )
+        }
+
     def _limites_puntualidad(self):
         """La configuración vacía o inválida usa los límites habituales: 15/30 min."""
         limites = []

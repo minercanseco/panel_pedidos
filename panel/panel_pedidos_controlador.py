@@ -562,7 +562,12 @@ class ControladorPanelPedidos:
 
     def _actualizar_resumen(self):
         """Resumen global de la consulta, independiente de filtros y paginación."""
-        resumen = self._modelo.resumir_pedidos(self._modelo.consulta_pedidos)
+        fecha = self._fecha_seleccionada()
+        if fecha:
+            resumen = self._modelo.obtener_resumen_pedidos(fecha)
+        else:
+            # Las búsquedas sin fecha pueden abarcar varios días.
+            resumen = self._modelo.resumir_pedidos(self._modelo.consulta_pedidos)
         textos = {
             'total': f"Registros: {resumen['total']}",
             'pedidos': f"Pedidos netos: {resumen['pedidos']}",

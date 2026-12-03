@@ -1,5 +1,7 @@
-import win32print
+import platform
 
+if platform.system() != 'Darwin':
+    import win32print
 
 class CajonCobro:
     def __init__(self, nombre_impresora):

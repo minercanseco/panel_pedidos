@@ -1,11 +1,12 @@
 import tkinter as tk
+from capturar_documento.herramientas.cobro_rapido.terminales_cobro import buscar_terminales, referencia_terminal, terminal_por_referencia, habilitar_seleccion_terminal
 from cayal.ventanas import  Ventanas
 
 
 class ActualizarCobro:
     def __init__(self, master, parametros, base_de_datos, valores_fila):
 
-        self.valores_fila = valores_fila
+        self.valores_fila = dict(valores_fila)
         self.actualizar_fila = False
 
         self._master = master
@@ -61,10 +62,17 @@ class ActualizarCobro:
         formas_pago = [reg['Value'] for reg in self._consulta_formas_pago]
         self._ventanas.rellenar_cbx('cbx_cobro', formas_pago, sin_seleccione=True)
 
-        self._consulta_terminales = self._base_de_datos.buscar_terminales_bancarias()
-        barcodes = [reg['Barcode'] for reg in self._consulta_terminales]
-        self._ventanas.rellenar_cbx('cbx_terminal', barcodes)
+        self._consulta_terminales = buscar_terminales(self._base_de_datos)
+        referencias = [referencia_terminal(reg) for reg in self._consulta_terminales
+                       if referencia_terminal(reg)]
+        self._ventanas.rellenar_cbx('cbx_terminal', referencias)
 
+        self._ventanas.insertar_input_componente('cbx_cobro', self.valores_fila['Forma de Pago'])
+        terminal_actual = next((t for t in self._consulta_terminales
+                                if str(t['Barcode']) == str(self.valores_fila['Barcode'])), None)
+        if terminal_actual:
+            self._ventanas.insertar_input_componente('cbx_terminal', referencia_terminal(terminal_actual))
+        habilitar_seleccion_terminal(self._ventanas)
         self._cambio_seleccion()
 
     def _cambio_seleccion(self):
@@ -83,20 +91,26 @@ class ActualizarCobro:
     def _actualizar_tabla(self):
 
         forma_pago = self._ventanas.obtener_input_componente('cbx_cobro')
-        barcode = self._ventanas.obtener_input_componente('cbx_terminal')
+        referencia = self._ventanas.obtener_input_componente('cbx_terminal')
 
-        if barcode == 'Seleccione' and forma_pago[0:2] in ('28', '04'):
+        if not any(reg['Value'] == forma_pago for reg in self._consulta_formas_pago):
+            self._ventanas.mostrar_mensaje(master=self._master, mensaje='Debe seleccionar una forma de pago válida')
+            return
+
+        payment_method_id = self._buscar_metodo_pago_id(forma_pago)
+        terminal = terminal_por_referencia(self._consulta_terminales, referencia)
+        if payment_method_id in (4, 28) and terminal is None:
             self._ventanas.mostrar_mensaje(master=self._master, mensaje='Debe seleccionar una terminal bancaria')
             return
 
-        barcode = 0 if barcode == 'Seleccione' else barcode
+        barcode = terminal['Barcode'] if payment_method_id in (4, 28) else 0
         financial_entity_id = 0
         afiliacion = 0
         payment_method_id = self._buscar_metodo_pago_id(forma_pago)
         banco = 'NO APLICA'
 
         if barcode != 0:
-            info = [reg for reg in self._consulta_terminales if reg['Barcode'] == barcode][0]
+            info = terminal
 
             financial_entity_id = info['FinancialEntityID']
             afiliacion = info['Afiliacion']

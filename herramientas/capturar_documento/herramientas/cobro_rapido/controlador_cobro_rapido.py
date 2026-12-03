@@ -1,15 +1,25 @@
 import datetime
+from capturar_documento.herramientas.cobro_rapido.terminales_cobro import buscar_terminales, referencia_terminal, terminal_por_referencia, habilitar_seleccion_terminal
 
 from cayal.comandos_base_datos import ComandosBaseDatos
 from cayal.util import Utilerias
 from cayal.cobros import Cobros
 
-from herramientas.capturar_documento.herramientas.abrir_cajon import CajonCobro
+from capturar_documento.herramientas.cobro_rapido.abrir_cajon import CajonCobro
 
 class ControladorCobroRapido:
-    def __init__(self, interfaz, parametros, monto=0):
+    def __init__(
+            self,
+            interfaz,
+            parametros,
+            monto=0,
+            registrar_documento_para_recalculo=True,
+    ):
         self._interfaz = interfaz
         self._parametros = parametros
+        self._registrar_documento_para_recalculo = bool(
+            registrar_documento_para_recalculo
+        )
         self._base_de_datos = ComandosBaseDatos()
         self._cobros = Cobros()
         self._utilerias = Utilerias()
@@ -112,13 +122,14 @@ class ControladorCobroRapido:
     def _buscar_afiliacion_cbx(self, barcode=None):
 
         if not barcode:
-            barcode =  self._interfaz.ventanas.obtener_input_componente('cbx_terminal')
-
-            if barcode == 'Seleccione':
+            referencia = self._interfaz.ventanas.obtener_input_componente('cbx_terminal')
+            terminal = terminal_por_referencia(self._consulta_terminales, referencia)
+            if terminal is None:
                 self._interfaz.ventanas.mostrar_mensaje('Debe seleccionar una terminal de la lista.')
                 return
+            barcode = terminal['Barcode']
 
-        barcode = barcode.strip()
+        barcode = str(barcode).strip()
 
         return self._settear_valores_terminal(barcode)
 
@@ -262,11 +273,13 @@ class ControladorCobroRapido:
     def _rellenar_cbx_terminal(self):
 
         if not self._consulta_terminales:
-            self._consulta_terminales = self._base_de_datos.buscar_terminales_bancarias()
+            self._consulta_terminales = buscar_terminales(self._base_de_datos)
 
-        terminales = [reg['Barcode'] for reg in self._consulta_terminales]
+        terminales = [referencia_terminal(reg) for reg in self._consulta_terminales
+                      if referencia_terminal(reg)]
 
         self._interfaz.ventanas.rellenar_cbx('cbx_terminal', terminales)
+        habilitar_seleccion_terminal(self._interfaz.ventanas)
 
     def _inicializar_variables_de_instancia(self):
         self._module_id = self._parametros.id_modulo
@@ -294,7 +307,7 @@ class ControladorCobroRapido:
     def _inicializar_totales_documento(self):
         info_documento = self._base_de_datos.fetchall(
             """
-            SELECT 
+            SELECT
                 CAST(ISNULL(Balance, 0) AS DECIMAL(18,2))     AS Balance,
                 CAST(ISNULL(Total, 0) AS DECIMAL(18,2))       AS Total,
                 CAST(ISNULL(TotalPaid, 0) AS DECIMAL(18,2))   AS TotalPaid
@@ -409,14 +422,14 @@ class ControladorCobroRapido:
         self._interfaz.ventanas.insertar_input_componente('lbl_banco', banco)
 
         barcode = info_terminal[0]['Barcode']
-        self._interfaz.ventanas.insertar_input_componente('cbx_terminal', barcode)
+        self._interfaz.ventanas.insertar_input_componente('cbx_terminal', referencia_terminal(info_terminal[0]))
+        habilitar_seleccion_terminal(self._interfaz.ventanas)
         self._interfaz.ventanas.insertar_input_componente('tbx_barcode', barcode)
 
         return info_terminal[0]
 
     def _eliminar_cobro_tabla(self):
         filas = self._interfaz.ventanas.obtener_seleccion_filas_treeview('tvw_cobros')
-        self._numero_cobros_aplicados = len(filas)
         if not filas:
             return
 
@@ -425,7 +438,9 @@ class ControladorCobroRapido:
             monto = self._utilerias.redondear_valor_cantidad_a_decimal(valores_fila['Monto'])
             self._saldo += monto
             self._interfaz.ventanas.remover_fila_treeview('tvw_cobros', fila)
-            self._numero_cobros_aplicados -= 1
+
+        self._numero_cobros_aplicados = len(
+            self._interfaz.ventanas.obtener_filas_treeview('tvw_cobros'))
 
         self._actualizar_etiqueta_saldo()
 
@@ -528,6 +543,9 @@ class ControladorCobroRapido:
             if self._numero_cobros_aplicados == 0:
                 valores_cobro = self._crear_valores_cobro()
 
+                if not valores_cobro:
+                    return
+
                 #abre el cajon si el cobro es efectivo
                 if valores_cobro[6] == 1:
                     abrir_cajon_dinero = True
@@ -574,13 +592,14 @@ class ControladorCobroRapido:
 
             self._guardar_monto_recibido()
             self._conciliar_estado_pago()
+            self.documento_cobrado = True
             self._interfaz.master.destroy()
 
             if abrir_cajon_dinero:
                 cajon = CajonCobro("Tickets")
                 cajon.abrir_cajon()
         finally:
-            self.documento_cobrado = True
+            self._cobrando = False
 
     def _asignar_cobros(self, valores_cobro, date_operation):
         if self._module_id != 1367:

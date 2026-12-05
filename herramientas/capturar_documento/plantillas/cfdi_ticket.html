@@ -1,3 +1,5 @@
+<!DOCTYPE html>
+<html lang="es">
 <head>
   <meta charset="utf-8">
   <title>*TICKET CFDI*</title>
@@ -6,8 +8,8 @@
     html, body {
       margin:0;
       padding:0;
-      font-family:Arial,sans-serif;
-      font-size:8pt;
+      font-family:Arial,Helvetica,sans-serif;
+      font-size:9pt;
       width:100%;
     }
 
@@ -35,40 +37,46 @@
     .hright  { text-align:right; }
 
     .ticket {
-      background:#fff;
+      background:transparent;
       border-collapse:collapse;
       table-layout:fixed;
       text-align:left;
+      position:relative;
+      z-index:1;
     }
 
     .auto-style1,
     .auto-style8,
     .auto-style9,
-    .auto-style10 { font-size:7.5pt; }
+    .auto-style10 { font-size:9pt; }
 
     .auto-style3,
-    .auto-style4 { font-size:7pt; font-weight:bold; }
+    .auto-style4 { font-size:9pt; font-weight:bold; }
 
     .auto-style6 {
-      font-size:7pt;
+      font-size:9pt;
       font-weight:bold;
       border-top:1px solid #808080;
       border-bottom:1px solid #808080;
       padding:1px 0;
     }
 
-    .auto-style7 { font-size:7pt; line-height:1.25; }
+    .auto-style7 { font-size:9pt; line-height:1.25; }
     .cfdi-block {
-      font-size:7pt;
+      font-size:9pt;
       line-height:1.25;
       overflow-wrap:anywhere;
       word-break:break-word;
     }
 
-    .auto-style11 { font-size:7pt; }
-    .auto-style12 { font-size:7pt; text-align:center; }
+    .datos-encabezado {
+      font-weight:700;
+    }
+
+    .auto-style11 { font-size:9pt; }
+    .auto-style12 { font-size:9pt; text-align:center; }
     .auto-style22 { font-size:9pt; }
-    .auto-style23 { font-size:7.2pt; border-color:#808080; padding:0.02in; }
+    .auto-style23 { font-size:9pt; border-color:#808080; padding:0.02in; }
 
     hr {
       height:1px;
@@ -78,35 +86,36 @@
     }
 
     .encabezado-detalle td {
-      font-size:7pt;
+      font-size:9pt;
       padding-top:0;
       padding-bottom:0;
     }
 
     /* Los cinco anchos deben sumar exactamente 100%. */
-    .th-cant   { width:8%; }
-    .th-unidad { width:10%; }
-    .th-desc   { width:42%; }
+    .th-cant   { width:11%; }
+    .th-unidad { width:12%; }
+    .th-desc   { width:37%; }
     .th-precio { width:18%; white-space:nowrap; }
     .th-importe{ width:22%; white-space:nowrap; }
 
     .detalle-row td {
       padding-top:1px;
       padding-bottom:1px;
-      font-size:7.5pt;
+      font-size:9pt;
     }
 
     .wm-copia {
       position:absolute;
-      top:50%;
+      top:45%;
       left:50%;
       transform:translate(-50%,-50%) rotate(-30deg);
-      font-size:52px;
-      letter-spacing:10px;
-      color:rgba(0,0,0,0.3);
+      -webkit-transform:translate(-50%,-50%) rotate(-30deg);
+      font-size:46px;
+      letter-spacing:5px;
+      color:#888;
       font-weight:900;
       white-space:nowrap;
-      z-index:10;
+      z-index:0;
       pointer-events:none;
     }
 
@@ -139,15 +148,50 @@
       }
 
       .wm-copia {
+        color:#888!important;
         -webkit-print-color-adjust:exact;
         print-color-adjust:exact;
       }
     }
-    /* Cifras de ancho uniforme y trazo firme para impresión térmica. */
+
+  /* Cifras de ancho uniforme y trazo firme para impresión térmica. */
   .numero {
-    font-family: Consolas, "DejaVu Sans Mono", "Courier New", monospace;
+    font-family: Arial, Helvetica, sans-serif;
     font-weight: 700;
     font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  /* Texto abierto, negro sólido y sin compresión para papel térmico. */
+  html, body { color:#000; line-height:1.25; }
+  table.ticket { line-height:1.25; }
+  .th-desc { word-wrap:break-word; }
+  .numero { white-space:nowrap; }
+  #Comprobante_total { font-size:11pt; font-weight:700; }
+  #CantidadConLetra { font-size:9pt; }
+  .lectura, .lectura td, .lectura span, .cliente-legible { font-size:9pt; line-height:1.35; }
+  .detalle-row .th-unidad, .encabezado-detalle .th-unidad { padding-left:1mm; padding-right:1mm; }
+  .detalle-row .th-desc { padding-left:1mm; }
+  .encabezado-detalle td { font-size:9pt; }
+  /* Fiscal compacto; cliente y totales conservan su tamaño. */
+  .cfdi-block { font-size:7pt; line-height:1.15; }
+  .detalle-row { table-layout:fixed; }
+  .detalle-row td, .detalle-row td span,
+  .encabezado-detalle td { font-size:8pt; line-height:1.2; }
+  .detalle-row td { padding-top:1.5px; padding-bottom:1.5px; }
+  .detalle-row .th-unidad, .encabezado-detalle .th-unidad {
+    padding-left:0.7mm; padding-right:0.7mm;
+  }
+  .detalle-row .th-desc { padding-left:0.7mm; padding-right:0.7mm; }
+  /* Inicio del ticket sin espacio adicional sobre el encabezado. */
+  table.ticket > tbody > tr:first-child > td {
+    padding-top:0; padding-bottom:0; height:0; line-height:0;
+  }
+  table.ticket > tbody > tr:first-child > td > img {
+    display:block; max-height:16px; width:auto; height:auto; margin:0 auto;
+  }
+  /* Datos del emisor más pequeños que cliente, partidas y folio. */
+  .emisor-compacto, .emisor-compacto span, .emisor-compacto strong {
+    font-size:7pt; line-height:1.15;
   }
 </style>
 </head>
@@ -155,7 +199,7 @@
 <body>
 <div class="ticket-container">
   <div class="wm-copia">[TextoMarcaAgua]</div>
-  <table border="0" cellpadding="0" cellspacing="0" class="ticket" style="font-family:Arial;font-size:8pt;text-align:left;">
+  <table border="0" cellpadding="0" cellspacing="0" class="ticket" style="font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;text-align:left;">
     <tbody>
       <tr>
         <td align="center" colspan="2">
@@ -165,7 +209,7 @@
 
       <tr>
         <td align="center" colspan="2">
-          <span class="auto-style2">
+          <span class="auto-style2 emisor-compacto">
             <span class="auto-style11"><strong>[EmisorNombre]</strong></span><br>
             <strong>[EmisorRFC]</strong><br>
             <strong>[EmisorDomicilio]</strong><br>
@@ -182,7 +226,7 @@
       </tr>
 
       <tr>
-        <td colspan="2" class="cfdi-block">
+        <td colspan="2" class="cfdi-block datos-encabezado">
           <div style="text-align:center;font-weight:bold;margin-bottom:4px;">
             *Este documento es una representaci&oacute;n impresa de un CFDI*
           </div>
@@ -199,19 +243,19 @@
           <strong>M&eacute;todo de Pago:</strong> [MetodoPago] -
           <strong>Forma de Pago:</strong> [FormaPago] -
           <strong>Uso CFDI:</strong> [ReceptorUsoCFDI]<br><br>
-          <strong>CLIENTE:</strong> [ReceptorCayal]<br>
+          <div class="cliente-legible"><strong>CLIENTE:</strong> [ReceptorCayal]<br>
           <strong>RFC:</strong> [RFCReceptorCayal]<br>
           <strong>R&Eacute;GIMEN FISCAL:</strong> [ReceptorRegimen]<br>
           <strong>DIRECCI&Oacute;N:</strong> [ReceptorCalleCayal] [ReceptorDomicilioNoExteriorCayal], [ReceptorDomicilioNoInteriorCayal]<br>
           <strong>COLONIA:</strong> [ReceptorDomicilioColoniaCayal]<br>
           <strong>C.P.</strong> [ReceptorDomicilioCodigoPostalCayal]<br>
-          <strong>TEL&Eacute;FONO:</strong> [ReceptorTelefonoEmpresa] [CelularCliente]
+          <strong>TEL&Eacute;FONO:</strong> [ReceptorTelefonoEmpresa] [CelularCliente]</div>
         </td>
       </tr>
 
-      <tr><td colspan="2"><hr></td></tr>
+      <tr class="lectura"><td colspan="2"><hr></td></tr>
 
-      <tr>
+      <tr class="lectura">
         <td colspan="2">
           <table>
             <tr class="encabezado-detalle">
@@ -221,11 +265,11 @@
               <td class="hright th-precio"><strong>Precio</strong></td>
               <td class="hright th-importe"><strong>Importe</strong></td>
             </tr>
-            <tr><td colspan="5"><hr></td></tr>
+            <tr class="lectura"><td colspan="5"><hr></td></tr>
           </table>
           <table class="detalle-row">
             <DETAIL>
-              <tr>
+              <tr class="lectura">
                 <td class="hcenter th-cant"><span class="numero">[Cantidad]</span></td>
                 <td class="hcenter th-unidad">[ClaveUnidad]</td>
                 <td class="th-desc">[Descripcion]</td>
@@ -237,29 +281,29 @@
         </td>
       </tr>
 
-      <tr><td colspan="2"><hr></td></tr>
+      <tr class="lectura"><td colspan="2"><hr></td></tr>
 
-      <tr><td align="right">Subtotal</td><td class="hright auto-style8"><span class="numero">[SubTotal]</span></td></tr>
-      <tr><td align="right">IEPS</td><td class="hright auto-style8"><span class="numero">[IEPS]</span></td></tr>
-      <tr><td align="right">IVA</td><td class="hright auto-style8"><span class="numero">[IVA]</span></td></tr>
-      <tr><td align="right"><strong>Total</strong></td><td class="hright auto-style9"><strong><span class="numero">[Total]</span></strong></td></tr>
+      <tr class="lectura"><td align="right">Subtotal</td><td class="hright auto-style8"><span class="numero">[SubTotal]</span></td></tr>
+      <tr class="lectura"><td align="right">IEPS</td><td class="hright auto-style8"><span class="numero">[IEPS]</span></td></tr>
+      <tr class="lectura"><td align="right">IVA</td><td class="hright auto-style8"><span class="numero">[IVA]</span></td></tr>
+      <tr class="lectura"><td align="right"><strong>Total</strong></td><td class="hright auto-style9"><strong><span class="numero">[Total]</span></strong></td></tr>
 
-      <tr><td align="right">[cliente_pago_ticket]</td><td class="hright auto-style9"><strong><span class="numero">[pagado_ticket]</span></strong></td></tr>
-      <tr><td align="right">[cliente_cambio_ticket]</td><td class="hright auto-style9"><strong><span class="numero">[cambio_venta]</span></strong></td></tr>
+      <tr class="lectura"><td align="right">[cliente_pago_ticket]</td><td class="hright auto-style9"><strong><span class="numero">[pagado_ticket]</span></strong></td></tr>
+      <tr class="lectura"><td align="right">[cliente_cambio_ticket]</td><td class="hright auto-style9"><strong><span class="numero">[cambio_venta]</span></strong></td></tr>
       <!--IF_DESCUENTO-->
-      <tr>
+      <tr class="lectura">
         <td align="right"><em>[DescuentoCayalTitulo]</em></td>
         <td class="hright auto-style9"><strong><span class="numero">[DescuentoCayal]</span></strong></td>
       </tr>
       <!--END_IF-->
-      <tr><td colspan="2"><hr></td></tr>
-      <tr><td colspan="2" class="hcenter auto-style9"><strong>[CantidadConLetra]</strong></td></tr>
-      <tr><td colspan="2"><hr></td></tr>
+      <tr class="lectura"><td colspan="2"><hr></td></tr>
+      <tr class="lectura"><td colspan="2" class="hcenter auto-style9"><strong>[CantidadConLetra]</strong></td></tr>
+      <tr class="lectura"><td colspan="2"><hr></td></tr>
 
-      <tr>
+      <tr class="lectura">
         <td colspan="2" style="vertical-align:top;border-color:#808080;padding:0.02in">
           <p style="text-align:center">
-            <span style="font-size:8.0pt;">
+            <span style="font-size:9pt;">
               <img id="QrBase64" src="[QrBase64]" width="73" height="78" alt="C&oacute;digo QR" style="width:70px;height:auto;">
             </span>
           </p>
@@ -267,15 +311,15 @@
           <img id="CodigoEAN13"
                src="[CodigoEAN13]"
                alt="Código de barras del documento"
-               style="width:auto; height:60px; max-width:none; image-rendering:crisp-edges;">
+               style="width:54mm; height:12mm; max-width:100%; image-rendering:crisp-edges;">
           </p>
         </td>
       </tr>
 
-      <tr><td colspan="2"><hr></td></tr>
+      <tr class="lectura"><td colspan="2"><hr></td></tr>
  <!--IF_REMISION-->
 <tr>
-  <td colspan="2" class="cfdi-block" style="padding:0.05in;font-size:7pt;line-height:1.2;word-wrap:break-word;word-break:break-all;max-width:100%;">
+  <td colspan="2" class="cfdi-block" style="padding:0.05in;font-size:7pt;line-height:1.15;word-wrap:break-word;word-break:break-all;max-width:100%;">
     <div style="margin-bottom:3px;">
       <strong>[TipoRelacionTitulo]</strong> [TipoRelacion]
     </div>
@@ -298,9 +342,10 @@
 </tr>
 <!--END_IF-->
 
+
 <!-- OBS & REF SIEMPRE SE MUESTRAN -->
 <tr>
-  <td colspan="2" class="cfdi-block" style="padding:0.05in;font-size:7pt;line-height:1.2;word-wrap:break-word;word-break:break-all;max-width:100%;">
+  <td colspan="2" class="cfdi-block" style="padding:0.05in;font-size:7pt;line-height:1.15;word-wrap:break-word;word-break:break-all;max-width:100%;">
     <hr>
     <div style="margin-bottom:3px;">
       <strong>OBS:</strong>
@@ -336,3 +381,4 @@
   </table>
 </div>
 </body>
+</html>

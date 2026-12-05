@@ -8,8 +8,8 @@
   html, body {
     margin: 0;
     padding: 0;
-    font-family: Tahoma, Verdana, Arial, sans-serif;
-    font-size: 8.5pt; /* Tamaño base legible en papel térmico */
+    font-family: Arial, Helvetica, sans-serif;
+    font-size:9pt; /* Tamaño base legible en papel térmico */
     width: 100%;
   }
 
@@ -18,20 +18,20 @@
   .hcenter{text-align:center}.hright{text-align:right}
 
   /* Ajuste de tamaños de fuente a unidades pt más coherentes */
-  .auto-style1{text-align:center;font-size:7.5pt}
-  .auto-style2{font-family:Tahoma,Verdana,Arial,sans-serif;color:#333;font-size:8pt;}
-  .auto-style3{font-size:7.5pt;font-weight:bold}
-  .auto-style4{font-size:7.5pt;vertical-align:top;text-align:right;font-weight:bold;border-color:#808080;padding:2px}
-  .auto-style6{font-size:7.5pt;font-weight:bold;border-top:1px solid #808080;border-bottom:1px solid #808080;padding:1px 0}
-  .auto-style7{font-size:7.5pt}
-  .auto-style8{font-size:8pt}
-  .auto-style9{font-size:8pt;font-weight:bold}
-  .auto-style10{text-align:right;font-size:8pt}
-  .auto-style11{font-size:7.5pt}
-  .auto-style12{font-size:7.5pt;text-align:center}
-  .auto-style13{font-size:8pt;vertical-align:top;text-align:right;border-color:#808080;padding:2px}
-  .auto-style22{font-size:9pt}.auto-style23{font-size:7.7pt;vertical-align:top;text-align:right;border-color:#808080;padding:2px}
-  .auto-style24{font-size:7.5pt}
+  .auto-style1{text-align:center;font-size:9pt}
+  .auto-style2{font-family:Arial,Helvetica,sans-serif;color:#000;font-size:9pt;}
+  .auto-style3{font-size:9pt;font-weight:bold}
+  .auto-style4{font-size:9pt;vertical-align:top;text-align:right;font-weight:bold;border-color:#808080;padding:2px}
+  .auto-style6{font-size:9pt;font-weight:bold;border-top:1px solid #808080;border-bottom:1px solid #808080;padding:1px 0}
+  .auto-style7{font-size:9pt}
+  .auto-style8{font-size:9pt}
+  .auto-style9{font-size:9pt;font-weight:bold}
+  .auto-style10{text-align:right;font-size:9pt}
+  .auto-style11{font-size:9pt}
+  .auto-style12{font-size:9pt;text-align:center}
+  .auto-style13{font-size:9pt;vertical-align:top;text-align:right;border-color:#808080;padding:2px}
+  .auto-style22{font-size:9pt}.auto-style23{font-size:9pt;vertical-align:top;text-align:right;border-color:#808080;padding:2px}
+  .auto-style24{font-size:9pt}
 
   /* Contenedor del ticket: Eliminar ancho fijo */
   .ticket-wrap{
@@ -45,8 +45,8 @@
   table.ticket{
     background:transparent;border-color:#000;border-width:thin;
     width:100%; /* **IMPORTANTE: 100% del contenedor** */
-    table-layout:fixed;border-collapse:collapse;font-family:Tahoma,Verdana,Arial,sans-serif;
-    font-size:8.5pt;
+    table-layout:fixed;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;
+    font-size:9pt;
     position:relative;text-align:left;z-index:1;
   }
   hr{height:1px;width:100%;color:#808080;border:0;background-color:#808080;margin:2px 0}
@@ -90,16 +90,42 @@
 
 /* Anchos de la tabla de detalles (deben sumar 100%) */
 .th-cant { width: 10%; }
-.th-pad { width: 6%; } /* Columna vacía */
-.th-desc { width: 49%; } /* Ajustado */
-.th-precio { width: 17%; } /* Ajustado */
-.th-importe{ width: 18%; } /* Ajustado */
+.th-pad { width: 2%; } /* Columna vacía */
+.th-desc { width: 47%; } /* Ajustado */
+.th-precio { width: 20%; } /* Ajustado */
+.th-importe{ width: 21%; } /* Ajustado */
+
 
   /* Cifras de ancho uniforme y trazo firme para impresión térmica. */
   .numero {
-    font-family: Consolas, "DejaVu Sans Mono", "Courier New", monospace;
+    font-family: Arial, Helvetica, sans-serif;
     font-weight: 700;
     font-variant-numeric: lining-nums tabular-nums;
+  }
+
+  /* Texto abierto, negro sólido y sin compresión para papel térmico. */
+  html, body { color:#000; line-height:1.25; }
+  table.ticket { line-height:1.25; }
+  .th-desc { word-wrap:break-word; }
+  .numero { white-space:nowrap; }
+  #Comprobante_total { font-size:11pt; font-weight:700; }
+  #CantidadConLetra { font-size:9pt; }
+  .lectura, .lectura td, .lectura span, .cliente-legible { font-size:9pt; line-height:1.35; }
+  /* Partidas compactas con un pequeño respiro entre renglones. */
+  #table1 { table-layout:fixed; }
+  #table1 td, #table1 td span { font-size:8pt; line-height:1.2; }
+  #table1 td { padding-top:1.5px; padding-bottom:1.5px; }
+  #table1 .th-desc { padding-left:0.7mm; padding-right:0.7mm; }
+  /* Inicio del ticket sin espacio adicional sobre el encabezado. */
+  table.ticket > tbody > tr:first-child > td {
+    padding-top:0; padding-bottom:0; height:0; line-height:0;
+  }
+  table.ticket > tbody > tr:first-child > td > img {
+    display:block; max-height:16px; width:auto; height:auto; margin:0 auto;
+  }
+  /* Datos del emisor más pequeños que cliente, partidas y folio. */
+  .emisor-compacto, .emisor-compacto span, .emisor-compacto strong {
+    font-size:7pt; line-height:1.15;
   }
 </style>
 </head>
@@ -116,7 +142,7 @@
       </tr>
       <tr>
         <td align="center" colspan="2" style="height:9px">
-          <span class="auto-style2">
+          <span class="auto-style2 emisor-compacto">
             <span class="auto-style11"><strong><span id="Emisor_nombre1">CARNES CAYAL S DE RL DE CV - </span></strong></span>
             <strong>CCA030210S3A</strong><br>
             <strong>Av. Gustavo Díaz Ordaz Nº 207</strong><br>
@@ -139,35 +165,35 @@
                   <span class="auto-style7"><strong><span class="numero">[FechaImpresion]</span> <span class="numero">[HoraImpresion]</span></strong></span>
                 </td>
               </tr>
-              <tr>
+              <tr class="lectura">
                 <td><span class="auto-style7">Cliente:</span> <span class="auto-style7"><strong>PG - Público en general</strong></span></td>
               </tr>
-              <tr>
+              <tr class="lectura">
                 <td><span class="auto-style7">Folio:</span> <strong>NV</strong><span class="auto-style3"><span class="numero">[folio]</span></span></td>
               </tr>
-              <tr><td><hr></td></tr>
+              <tr class="lectura"><td><hr></td></tr>
             </tbody>
           </table>
         </td>
       </tr>
 
-      <tr>
+      <tr class="lectura">
         <td align="center" colspan="2">
           <table style="width:100%">
             <tbody>
-              <tr>
-                <td class="hcenter th-cant" style="font-size:8pt;height:12px"><span class="auto-style8"><strong>Cant.</strong></span></td>
+              <tr class="lectura">
+                <td class="hcenter th-cant" style="font-size:9pt;height:12px"><span class="auto-style8"><strong>Cant.</strong></span></td>
                 <td class="hcenter th-pad" style="height:12px"></td>
                 <td class="th-desc auto-style8" style="height:12px"><strong>Descripción</strong></td>
                 <td class="hcenter th-precio auto-style8" style="height:12px"><strong>Precio</strong></td>
                 <td class="hright th-importe auto-style10" style="height:12px"><strong>Importe</strong></td>
               </tr>
-              <tr><td colspan="5"><hr></td></tr>
+              <tr class="lectura"><td colspan="5"><hr></td></tr>
             </tbody>
           </table>
           <table border="0" cellpadding="2" cellspacing="0" style="width:100%" id="table1" class="auto-style8">
             <DETAIL>
-              <tr id="Concepto" style="page-break-inside:avoid">
+              <tr class="lectura" id="Concepto" style="page-break-inside:avoid">
                 <td class="hcenter th-cant"><span style="font-size:8pt" id="cantidad"><span class="numero">[Cantidad]</span></span></td>
                 <td class="hcenter th-pad">&nbsp;</td>
                 <td class="th-desc"><span style="font-size:8pt" id="descripcion">[Descripcion]</span></td>
@@ -179,42 +205,42 @@
         </td>
       </tr>
 
-      <tr><td align="center" colspan="2"><hr></td></tr>
+      <tr class="lectura"><td align="center" colspan="2"><hr></td></tr>
 
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style3" style="height:12px">Subtotal</td>
         <td class="auto-style10" style="height:12px"><span id="Comprobante_subTotal" typeof="Currency" class="auto-style8"><span class="numero">[SubTotal]</span></span></td>
       </tr>
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style8" style="height:12px"><strong>IEPS</strong></td>
         <td class="auto-style10" style="height:12px"><span id="Impuestos_totalImpuestosTrasladados0" typeof="Currency" class="auto-style8"><span class="numero">[IEPS]</span></span></td>
       </tr>
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style9" style="height:12px">IVA</td>
         <td class="auto-style10" style="height:12px"><span id="Impuestos_totalImpuestosTrasladados" typeof="Currency" class="auto-style8"><span class="numero">[IVA]</span></span></td>
       </tr>
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style9">Total</td>
         <td class="auto-style4"><span id="Comprobante_total" typeof="Currency" class="auto-style8"><span class="numero">[Total]</span></span></td>
       </tr>
 
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style9" style="height:14px">[cliente_pago_ticket]</td>
         <td class="auto-style13" style="height:14px"><strong><span class="numero">[pagado_ticket]</span></strong></td>
       </tr>
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style9">[cliente_cambio_ticket]</td>
         <td class="auto-style13"><strong><span class="numero">[cambio_venta]</span></strong></td>
       </tr>
-      <tr>
+      <tr class="lectura">
         <td align="right" class="auto-style9"><strong><span class="auto-style22"><em>[DescuentoCayalTitulo]</em></span></strong></td>
         <td class="auto-style23"><strong><span class="numero">[DescuentoCayal]</span></strong></td>
       </tr>
 
-      <tr><td colspan="2"><hr></td></tr>
+      <tr class="lectura"><td colspan="2"><hr></td></tr>
 
-      <tr><td align="left" colspan="2" class="auto-style7">Artículos: <strong><span class="numero">[TotalPzas]</span></strong></td></tr>
-      <tr><td align="center" colspan="2"><span class="auto-style8" style="font-weight:700" id="CantidadConLetra">[CantidadConLetra]</span></td></tr>
+      <tr class="lectura"><td align="left" colspan="2" class="auto-style7">Artículos: <strong><span class="numero">[TotalPzas]</span></strong></td></tr>
+      <tr class="lectura"><td align="center" colspan="2"><span class="auto-style8" style="font-weight:700" id="CantidadConLetra">[CantidadConLetra]</span></td></tr>
 
       <tr><td colspan="2" class="auto-style1" style="height:14px"><strong>¡GRACIAS POR SU COMPRA!</strong></td></tr>
       <tr><td colspan="2" class="auto-style12" style="height:12px"><strong>LE RECORDAMOS QUE CONTAMOS CON SERVICIO A DOMICILIO</strong></td></tr>

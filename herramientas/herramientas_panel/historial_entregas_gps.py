@@ -2,10 +2,15 @@
 from datetime import datetime
 from urllib.parse import urlencode
 import webbrowser
+from tkinter import messagebox
+from herramientas.herramientas_panel.asociar_ubicacion_direccion import (
+    asociar_ubicacion_direccion, eliminar_ubicacion_direccion, validar_asociacion)
+from herramientas.herramientas_panel.evaluacion_entregas_gps import (
+    etiquetas_entrega, status_visual_entrega, motivos_sin_verificar)
 
 from cayal.ventanas import Ventanas
 from herramientas.herramientas_panel.diseno_gps import ajustar_diseno_gps
-from herramientas.herramientas_panel.direccion_entrega import DireccionEntrega, misma_consulta
+from herramientas.herramientas_panel.direccion_entrega import DireccionEntrega, misma_consulta, direccion_cacheada
 from herramientas.herramientas_panel.minimapa_entregas import MinimapaEntregas, coordenadas_validas
 
 
@@ -19,8 +24,12 @@ SELECT O.OrderDocumentID, O.BusinessEntityID, O.AddressDetailID,
        O.CommentsOrder ComentariosPedido,
        O.DeliveryLatitude, O.DeliveryLongitude, O.DeliveryAccuracyMeters,
        AD.Street, AD.ExtNumber, AD.IntNumber, AD.Region, AD.City, AD.ZipCode,
-       AD.Latitude AddressLatitude, AD.Longitude AddressLongitude
+       AD.Latitude AddressLatitude, AD.Longitude AddressLongitude, AD.AccuracyMeters AddressAccuracyMeters,
+       O.ProvisionalLatitude, O.ProvisionalLongitude, O.ProvisionalMapsUrl,
+       CFD.CedisLatitude, CFD.CedisLongitude, CFD.CedisRadiusMeters,
+       O.DeliveredToClientDate, O.DeliveryPromise, H.Value HoraProgramada
 FROM dbo.docDocumentOrderCayal O
+LEFT JOIN dbo.orgBusinessEntityCFD CFD ON CFD.BusinessEntityID = 1
 JOIN dbo.orgBusinessEntity E ON E.BusinessEntityID = O.BusinessEntityID
 LEFT JOIN dbo.orgAddressDetail AD ON AD.AddressDetailID = O.AddressDetailID
 LEFT JOIN dbo.OrderSchedulesCayal H ON H.ScheduleID = O.ScheduleID
@@ -41,7 +50,12 @@ ORDER BY O.DeliveredToClientDate DESC, O.OrderDocumentID DESC;
 def consultar_historial_entregas(db, pedido_id):
     if int(pedido_id or 0) <= 0:
         raise ValueError('Seleccione un pedido válido para consultar el historial del cliente.')
-    return db.fetchall(SQL_HISTORIAL_ENTREGAS, (int(pedido_id),)) or []
+    filas = db.fetchall(SQL_HISTORIAL_ENTREGAS, (int(pedido_id),)) or []
+    for fila in filas:
+        cache = direccion_cacheada(fila.get('DeliveryLatitude'), fila.get('DeliveryLongitude'))
+        if cache:
+            fila['ReverseAddress'] = cache
+    return filas
 
 
 def direccion_historial(fila):
@@ -102,7 +116,8 @@ def valores_pedido(f):
 
 
 class HistorialEntregasGPS:
-    def __init__(self, master, db, pedido):
+    def __init__(self, master, db, pedido, usuario_id=None):
+        self.usuario_id = usuario_id
         self.master, self.db, self.pedido = master, db, dict(pedido)
         self.v = Ventanas(master)
         self.filas, self.visibles = [], []
@@ -121,7 +136,7 @@ class HistorialEntregasGPS:
         })
         columna = lambda c, w: dict(text=c, width=w, stretch=c == 'Dirección', column_anchor='w', heading_anchor='w', hide=0)
         self.columnas = [columna(c, w) for c, w in [('Folio', 90), ('Dirección', 140), ('Captura', 90), ('Entrega', 90), ('H.Entrega', 75),
-                       ('H.RealEntrega', 95), ('EntregadoPor', 110), ('CapturadoPor', 120)]]
+                       ('H.RealEntrega', 95), ('EntregadoPor', 110), ('CapturadoPor', 120), ('Evaluación', 95)]]
         self.v.crear_componentes({
             'lbl_cliente': ('frame_filtros', {'text': 'Cliente: ' + str(pedido.get('Cliente') or ''), 'wraplength': 950},
                             {'row': 0, 'column': 0, 'columnspan': 4, 'sticky': 'w'}, None),
@@ -131,11 +146,15 @@ class HistorialEntregasGPS:
                            {'row': 0, 'column': 0, 'columnspan': 2, 'sticky': 'w'}, None),
             'cvs_mapa': ('frame_mapa', None, None, None),
             'lbl_estado': ('frame_estado', {'text': ''}, None, None),
+            'lbl_leyenda': ('frame_estado', {'text': 'Verde: puntual · Rojo: tarde · Naranja: CEDIS · Morado: distinta · Gris: sin evaluar', 'wraplength': 950}, {'row': 1, 'column': 0, 'sticky': 'w'}, None),
         })
         # Posicionar explícitamente: el constructor común enumera componentes de distintos frames.
         self.v.componentes_forma['tbx_busqueda'].grid(row=1, column=1, padx=5, pady=5, sticky='w')
         tabla = self.v.componentes_forma['tvw_pedidos']
         tabla.configure(selectmode='browse')
+        for tag, color in {'puntual': '#81c784', 'tarde': '#ef9a9a', 'cedis': '#ffb74d',
+                           'distinta': '#ce93d8', 'sin_verificar': '#cfd8dc'}.items():
+            tabla.tag_configure(tag, background=color)
         self.v.ajustar_componente_en_frame('tvw_pedidos', 'frame_pedidos', expandir=True)
         self.v.agregar_barra_desplazamiento_horizontal_treeview(tabla)
         for nombre, frame, etiqueta in (('txt_comentarios', 'frame_comentarios', 'Comentarios:'),
@@ -150,7 +169,9 @@ class HistorialEntregasGPS:
         self.mapa = MinimapaEntregas(master, self.v.componentes_forma['cvs_mapa'])
         self.direccion = DireccionEntrega(master, self._mostrar_direccion, estructurada=True)
         acciones = [('Refresh32.ico', 'Actualizar', 'actualizar', self.actualizar),
-                    ('Address32.ico', 'Abrir mapa', 'abrir_mapa', self.abrir_mapa)]
+                    ('Address32.ico', 'Abrir mapa', 'abrir_mapa', self.abrir_mapa),
+                    ('EditAddress32.ico', 'Asociar ubicación', 'asociar_ubicacion', self.asociar_ubicacion),
+                    ('Cancelled32.ico', 'Eliminar ubicación', 'eliminar_ubicacion', self.eliminar_ubicacion)]
         self._barra = self.v.crear_barra_herramientas([
             dict(nombre_icono=icono, etiqueta=texto, nombre=nombre, comando=comando, hotkey='')
             for icono, texto, nombre, comando in acciones], 'frame_barra')
@@ -183,6 +204,7 @@ class HistorialEntregasGPS:
         for nombre in ('txt_comentarios', 'txt_direccion', 'txt_entrega'):
             self._escribir(nombre, '')
         self.v.insertar_input_componente('lbl_pedido', 'Seleccione un pedido.')
+        self._estado_acciones()
 
     def _seleccionada(self):
         seleccion = self.v.componentes_forma['tvw_pedidos'].selection()
@@ -197,7 +219,7 @@ class HistorialEntregasGPS:
         tabla = self.v.componentes_forma['tvw_pedidos']
         tabla.delete(*tabla.get_children())
         for i, f in enumerate(self.visibles):
-            tabla.insert('', 'end', iid=str(i), values=valores_pedido(f))
+            tabla.insert('', 'end', iid=str(i), values=valores_pedido(f) + (status_visual_entrega(f),), tags=etiquetas_entrega(f))
         self.v.insertar_input_componente('lbl_estado', f'{len(self.visibles)} de {len(self.filas)} entregas geolocalizadas del cliente.')
 
     def seleccionar(self, event=None):
@@ -208,8 +230,9 @@ class HistorialEntregasGPS:
         self.v.insertar_input_componente('lbl_pedido', f"{f.get('Folio')} · {fecha_texto(f.get('FechaEntrega'))} · Precisión: {f.get('DeliveryAccuracyMeters') if f.get('DeliveryAccuracyMeters') is not None else 'sin dato'} m")
         self._escribir('txt_comentarios', str(f.get('ComentariosPedido') or 'Sin comentarios.'))
         self._escribir('txt_direccion', direccion_historial(f))
-        self._escribir('txt_entrega', 'Recuperando dirección GPS…')
+        self._escribir('txt_entrega', status_visual_entrega(f) + '. ' + ' '.join(motivos_sin_verificar(f)) + '\nRecuperando dirección GPS…')
         coords = coordenadas_validas(f.get('DeliveryLatitude'), f.get('DeliveryLongitude'))
+        self._estado_acciones(f)
         self.mapa.mostrar(*coords)
         self.direccion.buscar(*coords, contexto=f['OrderDocumentID'])
 
@@ -219,9 +242,58 @@ class HistorialEntregasGPS:
             return
         if dato.get('contexto') != f['OrderDocumentID'] or not misma_consulta(dato, f.get('DeliveryLatitude'), f.get('DeliveryLongitude')):
             return
-        self._escribir('txt_entrega', dato.get('direccion') or 'Sin dirección identificada.')
+        f['ReverseAddress'] = dato.get('address') or {}
+        self._escribir('txt_entrega', (dato.get('direccion') or 'Sin dirección identificada.')
+                       + '\n' + status_visual_entrega(f) + '. ' + ' '.join(motivos_sin_verificar(f)))
+        self.v.componentes_forma['tvw_pedidos'].item(str(self.visibles.index(f)),
+            values=valores_pedido(f) + (status_visual_entrega(f),), tags=etiquetas_entrega(f))
 
     def abrir_mapa(self, event=None):
         f = self._seleccionada()
         if f:
             webbrowser.open('https://www.google.com/maps?' + urlencode(dict(q=f"{f['DeliveryLatitude']},{f['DeliveryLongitude']}")))
+
+    def _estado_acciones(self, fila=None):
+        try:
+            if fila is None or not self.usuario_id:
+                raise ValueError
+            validar_asociacion(fila)
+            asociar = True
+        except (ValueError, TypeError):
+            asociar = False
+        eliminar = bool(fila and self.usuario_id and any(fila.get(k) is not None for k in
+                        ('AddressLatitude', 'AddressLongitude', 'AddressAccuracyMeters')))
+        for nombre, activo in [('asociar_ubicacion', asociar), ('eliminar_ubicacion', eliminar)]:
+            boton = self.v.componentes_forma.get('btn_' + nombre)
+            if boton is not None:
+                boton.configure(state='normal' if activo else 'disabled')
+
+    def asociar_ubicacion(self):
+        self._cambiar_ubicacion(False)
+
+    def eliminar_ubicacion(self):
+        self._cambiar_ubicacion(True)
+
+    def _cambiar_ubicacion(self, eliminar):
+        fila = self._seleccionada()
+        if fila is None:
+            return
+        try:
+            if not eliminar:
+                lat, lon, precision = validar_asociacion(fila)
+            accion = 'Eliminar' if eliminar else 'Asociar'
+            detalle = ('Se quitarán las coordenadas oficiales del domicilio. La evidencia GPS de las entregas se conserva.'
+                       if eliminar else 'Se reemplazarán las coordenadas oficiales del domicilio por las de esta entrega.')
+            if not eliminar:
+                detalle += f'\nCoordenadas: {lat:.7f}, {lon:.7f}. Precisión: {precision if precision is not None else "sin dato"} m.'
+            if messagebox.askyesno(accion + ' ubicación',
+                    f"¿{accion} la ubicación del domicilio {fila.get('AddressName') or ''} del cliente {fila.get('Cliente') or ''}?\n\n{detalle}\nEl cambio quedará registrado en bitácora.",
+                    parent=self.master, default=messagebox.NO) is not True:
+                return
+            funcion = eliminar_ubicacion_direccion if eliminar else asociar_ubicacion_direccion
+            funcion(self.db, fila, self.usuario_id)
+        except Exception as exc:
+            self.v.mostrar_mensaje(f'No se pudo cambiar la ubicación.\n{exc}')
+            return
+        self.actualizar()
+        self.v.mostrar_mensaje('Ubicación eliminada correctamente.' if eliminar else 'Ubicación asociada correctamente.', tipo='info')

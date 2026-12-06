@@ -37,7 +37,8 @@ class HerramientasInformacion:
         ventana = None
         try:
             ventana = self._ventanas.crear_popup_ttkbootstrap(titulo='Historial de entregas GPS')
-            HistorialEntregasGPS(ventana, self._base_de_datos, pedido)
+            HistorialEntregasGPS(ventana, self._base_de_datos, pedido,
+                                usuario_id=getattr(self._parametros, 'id_usuario', None))
             ventana.wait_window()
         except Exception as error:
             if ventana is not None and ventana.winfo_exists():

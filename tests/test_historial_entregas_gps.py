@@ -48,6 +48,7 @@ class HistorialEntregasTests(unittest.TestCase):
     def ui(self):
         ui = object.__new__(HistorialEntregasGPS)
         ui.master, ui.db, ui.v = Mock(), Mock(), Mock()
+        ui.usuario_id = 71
         ui.visibles = self.filas()
         ui.direccion, ui.mapa = Mock(), Mock()
         ui._escribir = Mock()
@@ -71,7 +72,7 @@ class HistorialEntregasTests(unittest.TestCase):
             ui._mostrar_direccion(dato)
         ui._escribir.assert_not_called()
         ui._mostrar_direccion(dict(contexto=2, coordenadas_consulta=[19.85, -90.54], direccion='Calle 12'))
-        ui._escribir.assert_called_once_with('txt_entrega', 'Calle 12')
+        self.assertTrue(ui._escribir.call_args.args[1].startswith('Calle 12'))
 
     def test_no_hay_seleccion_no_consulta_gps(self):
         ui = self.ui()

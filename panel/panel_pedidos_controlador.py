@@ -4,6 +4,7 @@ from datetime import datetime
 from ttkbootstrap.constants import *
 from cayal.tableview_cayal import Tableview
 from panel.herramientas_captura import HerramientasCaptura
+from panel.herramientas_informacion import HerramientasInformacion
 from panel.herramientas_generales import HerramientasGenerales
 from panel.herramientas_timbrado import HerramientasTimbrado
 
@@ -769,6 +770,7 @@ class ControladorPanelPedidos:
     def _crear_notebook_herramientas(self):
         info_pestanas = {
             'tab_generales': ('Generales', None),
+            'tab_informacion': ('Información', None),
             'tab_captura': ('Captura', None),
             'tab_timbrado': ('Timbrado', None),
         }
@@ -815,6 +817,14 @@ class ControladorPanelPedidos:
 
             if 'generales' in frame_name:
                 HerramientasGenerales(
+                    master=frame,
+                    modelo=self._modelo,
+                    interfaz=self._interfaz,
+                    callbacks_autorefresco=callbacks_autorefresco,
+                )
+
+            if 'informacion' in frame_name:
+                HerramientasInformacion(
                     master=frame,
                     modelo=self._modelo,
                     interfaz=self._interfaz,

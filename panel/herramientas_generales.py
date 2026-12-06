@@ -15,10 +15,8 @@ from herramientas.capturar_documento.herramientas.cobrar_cartera.controlador_sal
 from herramientas.capturar_documento.herramientas.cobrar_cartera.interfaz_saldar_cartera import InterfazSaldarCartera
 from herramientas.herramientas_compartidas.cancelar_pedido import CancelarPedido
 from herramientas.herramientas_compartidas.generador_ticket_produccion import GeneradorTicketProduccion
-from herramientas.herramientas_compartidas.historial_pedido import HistorialPedido
 from herramientas.herramientas_compartidas.horario_acumulado import HorarioslAcumulados
 from herramientas.herramientas_panel.editar_nombre_pedido import EditarNombrePedido
-from herramientas.herramientas_panel.no_surtidos import NoSurtidos
 from herramientas.herramientas_panel.seguimiento_clientes import SeguimientoClientes
 
 
@@ -66,20 +64,11 @@ class HerramientasGenerales:
             {'nombre_icono': 'AssignSalesRep32.ico', 'etiqueta': 'E.Nombre', 'nombre': 'editar_nombre',
              'hotkey': None, 'comando': self._editar_nombre_pedido},
 
-            {'nombre_icono': 'History21.ico', 'etiqueta': 'Historial', 'nombre': 'historial_pedido',
-             'hotkey': None, 'comando': self._historial_pedido},
-
             {'nombre_icono': 'Cancelled32.ico', 'etiqueta': 'Cancelar', 'nombre': 'cancelar_pedido',
              'hotkey': None, 'comando': self._cancelar_pedido},
 
             {'nombre_icono': 'Organizer32.ico', 'etiqueta': 'A.Horarios', 'nombre': 'acumular_horarios',
              'hotkey': None, 'comando': self._acumular_horarios},
-
-            {'nombre_icono': 'StockOut32.ico', 'etiqueta': 'No surtidos', 'nombre': 'no_surtidos',
-             'hotkey': None, 'comando': self._consultar_no_surtidos},
-
-            {'nombre_icono': 'History32.ico', 'etiqueta': 'Historial TPV', 'nombre': 'historial_tpv',
-             'hotkey': '', 'comando': self._historial_tpv},
 
             {'nombre_icono': 'Partner32.ico', 'etiqueta': 'Seguimiento', 'nombre': 'seguimiento_clientes',
              'hotkey': None, 'comando': self._seguimiento_clientes},
@@ -114,36 +103,7 @@ class HerramientasGenerales:
         if fn:
             fn()
 
-    def _historial_tpv(self):
-        if getattr(self, '_historial_tpv_abierto', False):
-            return
-        from herramientas.herramientas_panel.historial_terminales import HistorialTerminales
 
-        self._historial_tpv_abierto = True
-        self._pausar_autorefresco()
-        ventana = None
-        try:
-            ventana = self._ventanas.crear_popup_ttkbootstrap(titulo='Historial de terminales')
-            HistorialTerminales(ventana, self._base_de_datos)
-            ventana.wait_window()
-        except Exception as error:
-            if ventana is not None and ventana.winfo_exists():
-                ventana.destroy()
-            self._ventanas.mostrar_mensaje(f'No fue posible abrir el historial de terminales:\n{error}', self._master)
-        finally:
-            self._historial_tpv_abierto = False
-            self._reanudar_autorefresco()
-
-    def _consultar_no_surtidos(self):
-        self._pausar_autorefresco()
-        try:
-            ventana = self._ventanas.crear_popup_ttkbootstrap(
-                titulo='Productos no surtidos'
-            )
-            NoSurtidos(ventana, self._modelo)
-            ventana.wait_window()
-        finally:
-            self._reanudar_autorefresco()
 
     def _seguimiento_clientes(self):
         self._pausar_autorefresco()
@@ -412,17 +372,6 @@ class HerramientasGenerales:
             self._rellenar_tabla()
             self._parametros.id_principal = 0
 
-    def _historial_pedido(self):
-        order_document_id = self._obtener_valores_fila_pedido_seleccionado(valor='OrderDocumentID')
-        if not order_document_id:
-            return
-        try:
-            ventana = self._interfaz.ventanas.crear_popup_ttkbootstrap(titulo='Historial pedido')
-            self._parametros.id_principal = order_document_id
-            instancia = HistorialPedido(ventana, self._parametros, self._base_de_datos)
-            ventana.wait_window()
-        finally:
-            self._parametros.id_principal = 0
 
     def _cancelar_pedido(self):
 

@@ -1,5 +1,6 @@
 import tkinter as tk
 import ttkbootstrap as ttk
+from herramientas.capturar_documento.herramientas.capturar_cliente.mapa_direccion import MapaDireccion
 from queue import Queue, Empty
 from threading import Thread
 from herramientas.herramientas_panel import ubicacion_provisional_pedido as ubicacion_pedido
@@ -50,6 +51,7 @@ class EditarCaracteristicasPedido:
         self._cargar_eventos()
 
         self._settear_valores_pedido_desde_base_de_datos()
+        self._actualizar_mapa_direccion()
 
         if self.info_pedido['RelatedOrderID'] != 0:
             self._bloquear_componentes_segun_tipo_pedido(self._ventanas.obtener_input_componente('cbx_tipo'))
@@ -58,6 +60,22 @@ class EditarCaracteristicasPedido:
 
 
         self._ventanas.configurar_ventana_ttkbootstrap(titulo='Editar caracteristicas', master=self._master, bloquear=False)
+
+    def _actualizar_mapa_direccion(self, event=None):
+        self._mapa_direccion.actualizar({})
+        address_id, _ = self._direccion_y_entrega_seleccionadas()
+        if not address_id or not self._business_entity_id:
+            return
+        filas = self._base_de_datos.fetchall("""
+            SELECT D.Latitude, D.Longitude
+            FROM dbo.orgAddressDetail D
+            WHERE D.AddressDetailID = ? AND EXISTS (
+                SELECT 1 FROM dbo.orgAddress A
+                WHERE A.AddressDetailID = D.AddressDetailID
+                  AND A.BusinessEntityID = ? AND A.DeletedOn IS NULL
+            )
+        """, (address_id, self._business_entity_id))
+        self._mapa_direccion.actualizar(filas[0] if filas else {})
 
     def _direccion_y_entrega_seleccionadas(self):
         direccion = self._ventanas.obtener_input_componente('cbx_direccion')
@@ -199,6 +217,14 @@ class EditarCaracteristicasPedido:
             ),
         }
         self._ventanas.crear_frames(frames)
+        self._mapa_direccion = MapaDireccion(
+            self._ventanas.componentes_forma['frame_principal']
+        )
+        self._mapa_direccion.frame.grid_configure(
+            row=0, column=1, rowspan=2, padx=5, pady=2, sticky=tk.NE,
+        )
+        self._mapa_direccion.frame.grid_remove()
+
 
         componentes = {
             'cbx_tipo': ('frame_componentes', None, 'Tipo:', None),
@@ -247,6 +273,10 @@ class EditarCaracteristicasPedido:
 
         }
         self._ventanas.cargar_eventos(eventos)
+        self._ventanas.componentes_forma['cbx_direccion'].bind(
+            '<<ComboboxSelected>>', self._actualizar_mapa_direccion, add='+',
+        )
+
 
     def _actualizar_horario_de_viene(self):
         fecha_entrega = self.info_pedido['DeliveryPromise']

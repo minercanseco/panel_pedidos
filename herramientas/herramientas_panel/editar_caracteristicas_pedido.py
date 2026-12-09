@@ -208,7 +208,7 @@ class EditarCaracteristicasPedido:
                 'frame_principal',
                 None,
                 {
-                    'row': 2,
+                    'row': 3,
                     'column': 0,
                     'pady': 5,
                     'padx': 0,
@@ -221,7 +221,7 @@ class EditarCaracteristicasPedido:
             self._ventanas.componentes_forma['frame_principal']
         )
         self._mapa_direccion.frame.grid_configure(
-            row=0, column=1, rowspan=2, padx=5, pady=2, sticky=tk.NE,
+            row=2, column=0, columnspan=1, padx=2, pady=2, sticky=tk.EW,
         )
         self._mapa_direccion.frame.grid_remove()
 

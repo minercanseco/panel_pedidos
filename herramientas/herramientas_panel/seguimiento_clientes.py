@@ -4,6 +4,12 @@ from cayal.ventanas import Ventanas
 
 
 class SeguimientoClientes:
+    PERIODOS_SIN_COMPRA = {
+        '1 mes (30 días)': 30,
+        '2 meses (60 días)': 60,
+        '3 meses (90 días)': 90,
+    }
+
     COLUMNAS = [
         {'text': 'ID cliente', 'stretch': False, 'width': 75},
         {'text': 'Última compra', 'stretch': False, 'width': 105},
@@ -54,6 +60,10 @@ class SeguimientoClientes:
                 'frame_filtros', None,
                 {'row': 0, 'column': 2, 'sticky': tk.W, 'padx': (0, 8)},
             ),
+            'frame_periodo_filtro': (
+                'frame_filtros', None,
+                {'row': 0, 'column': 3, 'sticky': tk.W, 'padx': (0, 8)},
+            ),
             'frame_tabla': (
                 'frame_principal', 'Clientes sin compra por más de 90 días',
                 {'row': 1, 'column': 0, 'sticky': tk.NSEW},
@@ -79,10 +89,17 @@ class SeguimientoClientes:
             'cbx_estado': ('frame_estado_filtro', None, 'Seguimiento:', None),
         })
         self._ventanas.crear_componentes({
+            'cbx_periodo': ('frame_periodo_filtro', None, 'Sin compra por más de:', None),
+        })
+        self._ventanas.rellenar_cbx(
+            'cbx_periodo', tuple(self.PERIODOS_SIN_COMPRA), sin_seleccione=True,
+        )
+        self._ventanas.componentes_forma['cbx_periodo'].current(2)
+        self._ventanas.crear_componentes({
             'btn_actualizar': ('frame_filtros', 'primary', 'Actualizar', None),
         })
         self._ventanas.componentes_forma['btn_actualizar'].grid_configure(
-            row=0, column=3,
+            row=0, column=4,
         )
         self._ventanas.rellenar_cbx(
             'cbx_estado',
@@ -132,6 +149,7 @@ class SeguimientoClientes:
         self._ventanas.cargar_eventos({
             'btn_actualizar': self._consultar,
             'cbx_estado': self._aplicar_filtros,
+            'cbx_periodo': self._consultar,
             'btn_registrar': self._abrir_seguimiento,
             'btn_cerrar': self._master.destroy,
             'tbv_seguimiento_clientes': (self._abrir_seguimiento, 'doble_click'),
@@ -149,7 +167,12 @@ class SeguimientoClientes:
 
     def _consultar(self, _event=None):
         try:
-            self._clientes = self._modelo.buscar_clientes_sin_compra(90)
+            periodo = self._ventanas.obtener_input_componente('cbx_periodo')
+            dias = self.PERIODOS_SIN_COMPRA[periodo]
+            self._clientes = self._modelo.buscar_clientes_sin_compra(dias)
+            self._ventanas.componentes_forma['frame_tabla'].configure(
+                text=f'Clientes sin compra por más de {dias} días',
+            )
             self._aplicar_filtros()
         except Exception as error:
             self._ventanas.mostrar_mensaje(

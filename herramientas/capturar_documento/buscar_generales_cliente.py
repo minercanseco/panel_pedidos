@@ -7,6 +7,7 @@ import unicodedata
 import pyperclip
 import ttkbootstrap as ttk
 import re
+from herramientas.capturar_documento.herramientas.capturar_cliente.mapa_direccion import MapaDireccion
 
 from cayal.comandos_base_datos import ComandosBaseDatos
 from cayal.cliente import Cliente
@@ -143,6 +144,13 @@ class BuscarGeneralesCliente:
         }
 
         self._ventanas.crear_frames(frames)
+        self._mapa_direccion = MapaDireccion(
+            self._ventanas.componentes_forma['frame_principal']
+        )
+        self._mapa_direccion.frame.grid_configure(
+            row=0, column=4, columnspan=4, padx=5, pady=1, sticky=tk.NE,
+        )
+        self._mapa_direccion.frame.grid_remove()
 
     def _cargar_componentes_forma(self):
 
@@ -793,6 +801,25 @@ class BuscarGeneralesCliente:
         self._documento.address_details = direccion
         self._documento.address_detail_id = direccion.get('address_detail_id', 0)
         self._cargar_info_direccion(direccion)
+        self._actualizar_mapa_direccion()
+
+    def _actualizar_mapa_direccion(self):
+        # Consultar la dirección activa también cubre la fiscal, cuyos datos
+        # de presentación se construyen a partir del objeto Cliente.
+        self._mapa_direccion.actualizar({})
+        address_detail_id = self._documento.address_detail_id
+        if not address_detail_id or not self._cliente.business_entity_id:
+            return
+        filas = self._base_de_datos.fetchall("""
+            SELECT D.Latitude, D.Longitude
+            FROM dbo.orgAddressDetail D
+            WHERE D.AddressDetailID = ? AND EXISTS (
+                SELECT 1 FROM dbo.orgAddress A
+                WHERE A.AddressDetailID = D.AddressDetailID
+                  AND A.BusinessEntityID = ? AND A.DeletedOn IS NULL
+            )
+        """, (address_detail_id, self._cliente.business_entity_id))
+        self._mapa_direccion.actualizar(filas[0] if filas else {})
 
     def _seleccionar_direccion_fiscal(self, direccion):
 

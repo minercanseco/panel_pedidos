@@ -39,7 +39,7 @@ class ModeloVales:
             WHERE V.DocumentID = F.DocumentID
               AND V.Status = 0 AND V.DeletedOn IS NULL
         ) V
-        WHERE F.TypeID = 2 AND F.Status = 0
+        WHERE F.TypeID = 2 AND F.Status IN (0, 2)
           AND D.DeletedOn IS NULL AND D.CancelledOn IS NULL
     """
 
@@ -127,6 +127,31 @@ class ModeloVales:
         partida['TipoCaptura'] = 0
         return partida
 
+    def buscar_productos(self, termino, tipo='Nombre'):
+        termino = str(termino).strip()
+        if not termino:
+            raise ValueError('Escriba un nombre o clave para buscar.')
+        buscar = (self.bd.buscar_product_id_clave if tipo == 'Clave'
+                  else self.bd.buscar_product_id_termino)
+        ids = list(dict.fromkeys(p['ProductID'] for p in buscar(termino) or []))
+        if not ids:
+            return []
+        productos = self.bd.buscar_info_productos(
+            ids[0] if len(ids) == 1 else ids, no_en_venta=True)
+        return [dict(p) for p in productos or []
+                if p.get('AvailableForSale') and int(p.get('ProductTypeID', 0)) == 1]
+
+    def capturar_manual(self, product_id, cantidad, factura):
+        self.validar_disponibilidad(factura)
+        cantidad = decimal(cantidad)
+        if cantidad <= 0:
+            raise ValueError('La cantidad debe ser mayor que cero.')
+        self.validar_producto_factura(factura, product_id)
+        producto = self._producto(product_id, self.cliente(factura))
+        partida = self.utilerias.crear_partida(producto, cantidad)
+        partida['TipoCaptura'] = 1
+        return partida
+
     @staticmethod
     def validar_clave(clave):
         clave = str(clave).strip()
@@ -186,7 +211,7 @@ class ModeloVales:
         if not salida:
             raise RuntimeError('No se pudo crear la salida de inventario.')
         bd.command('''
-            UPDATE dbo.docDocument SET SourceDocumentID = ?, Custom1 = ?,
+            UPDATE dbo.docDocument SET SourceDocumentID = ?, Custom1 = ?, CustomCbo = 18,
                 Title = 'SALIDA POR VALE DE FACTURA ANTICIPADA', Comments = ?
             WHERE DocumentID = ? AND ModuleID = 203;
             IF @@ROWCOUNT <> 1 THROW 50000, 'La salida creada no es válida.', 1;
@@ -253,4 +278,6 @@ class ModeloVales:
         # No se modifica NumeroVales: conserva el cupo original autorizado.
         if decimal(actual['Pendientes']) <= 1 or moneda(actual['Saldo']) <= total:
             bd.command('UPDATE dbo.zvwFacturacionAnticipada2 SET Status = 1 WHERE DocumentID = ?', (actual['DocumentID'],))
+        else:
+            bd.command('UPDATE dbo.zvwFacturacionAnticipada2 SET Status = 2 WHERE DocumentID = ?', (actual['DocumentID'],))
         return folio

@@ -6,6 +6,7 @@ import os
 import platform
 import tempfile
 from datetime import datetime
+from decimal import Decimal
 
 from cayal.comandos_base_datos import ComandosBaseDatos
 from cayal.util import Utilerias
@@ -53,13 +54,18 @@ class ModeloPanelPedidos:
             'EXEC dbo.sp_ResumenPanelPedidos @Fecha = ?', (fecha,)
         ) or []
         fila = resultado[0] if resultado else {}
-        return {
+        resumen = {
             clave: int(fila.get(clave) or 0)
             for clave in (
                 'total', 'pedidos', 'anexos', 'cambios', 'cancelados',
                 'pendientes', 'en_tiempo', 'proximos', 'retrasados', 'sin_horario',
             )
         }
+
+        for clave in ('kilos_producidos', 'piezas_producidas'):
+            valor = fila.get(clave)
+            resumen[clave] = Decimal(str(valor)) if valor is not None else None
+        return resumen
 
     def _limites_puntualidad(self):
         """La configuración vacía o inválida usa los límites habituales: 15/30 min."""

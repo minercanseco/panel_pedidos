@@ -58,6 +58,35 @@ class ProvisionalOrderLocationTests(unittest.TestCase):
         self.assertNotIn('orgAddress',sql)
         self.assertEqual(123,params[-1])
 
+    def test_related_order_changes_only_its_address_without_restarting_production(self):
+        for tipo in (2, 3):
+            with self.subTest(tipo=tipo):
+                form = object.__new__(EditarCaracteristicasPedido)
+                form.info_pedido = {'RelatedOrderID': 50, 'OrderTypeID': tipo,
+                                    'OrderDeliveryTypeID': 1, 'AddressDetailID': 9}
+                form._order_document_id = 123
+                form._business_entity_id = 7
+                form._consulta_direcciones = [{'AddressName': 'Nueva', 'AddressDetailID': 10}]
+                form._ventanas = Mock()
+                form._ventanas.obtener_input_componente.return_value = 'Nueva'
+                form._base_de_datos = Mock()
+                form._base_de_datos.fetchone.return_value = {'AddressDetailID': 10}
+                form._ubicacion_original = {'AddressDetailID': 9, 'ProvisionalLatitude': 19}
+                form._master = Mock()
+                form._actualizar_bitacora = Mock()
+                form._guardar_parametros_pedido()
+                sql, args = form._base_de_datos.command.call_args.args
+                self.assertEqual(1, form._base_de_datos.command.call_count)
+                self.assertIn('AddressDetailID = ?', sql)
+                self.assertNotIn('StatusID', sql)
+                self.assertNotIn('ScheduleID', sql)
+                self.assertNotIn('RelatedOrderID =', sql)
+                self.assertEqual(10, args[0])
+                self.assertEqual(123, args[-1])
+                self.assertTrue(all(v is None for v in args[1:-1]))
+                self.assertEqual(10, form._actualizar_bitacora.call_args.args[0]['AddressDetailID'])
+                form._master.destroy.assert_called_once()
+
     def test_reader_loads_only_selected_order(self):
         db=Mock();db.fetchall.return_value=[{'AddressDetailID':9}]
         self.assertEqual({'AddressDetailID':9},location.cargar(db,123))

@@ -55,7 +55,10 @@ class EditarCaracteristicasPedido:
 
         if self.info_pedido['RelatedOrderID'] != 0:
             self._bloquear_componentes_segun_tipo_pedido(self._ventanas.obtener_input_componente('cbx_tipo'))
-            self._ventanas.bloquear_componente('btn_guardar')
+            # Una orden relacionada permite corregir únicamente su dirección.
+            for nombre in self._ventanas.componentes_forma:
+                if nombre.startswith(('cbx_', 'den_', 'txt_')) and nombre != 'cbx_direccion':
+                    self._ventanas.bloquear_componente(nombre)
             self._ventanas.bloquear_componente('btn_mapa')
 
 
@@ -915,7 +918,39 @@ class EditarCaracteristicasPedido:
 
         self.parametros_pedido = valores_pedido
 
+    def _guardar_direccion_orden_relacionada(self):
+        seleccion = self._ventanas.obtener_input_componente('cbx_direccion')
+        direccion = next((d for d in self._consulta_direcciones
+                          if d['AddressName'] == seleccion), None)
+        if not direccion:
+            self._ventanas.mostrar_mensaje('Debe seleccionar una dirección válida.')
+            return
+        address_id = direccion['AddressDetailID']
+        activa = self._base_de_datos.fetchone(
+            'SELECT AddressDetailID FROM orgAddress WHERE AddressDetailID = ? '
+            'AND BusinessEntityID = ? AND DeletedOn IS NULL',
+            (address_id, self._business_entity_id),
+        )
+        if not activa:
+            self._ventanas.mostrar_mensaje('La dirección seleccionada ya no está disponible.')
+            return
+        valores = {'AddressDetailID': address_id}
+        valores.update(ubicacion_pedido.para_guardar(
+            self._ubicacion_original, None, address_id,
+            self.info_pedido['OrderDeliveryTypeID'],
+        ))
+        try:
+            self._actualizar_docdocument_order_cayal(self._order_document_id, valores)
+        except Exception:
+            self._ventanas.mostrar_mensaje('No se pudo guardar la dirección. Intente nuevamente.')
+            return
+        self._actualizar_bitacora({**self.info_pedido, **valores})
+        self._master.destroy()
+
     def _guardar_parametros_pedido(self):
+        if getattr(self, 'info_pedido', {}).get('RelatedOrderID', 0):
+            self._guardar_direccion_orden_relacionada()
+            return
         if self._validar_inputs_formulario():
             self._procesar_seleccion_usuario()
 

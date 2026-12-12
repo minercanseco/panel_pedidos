@@ -1,14 +1,6 @@
 # Vales de facturas anticipadas
 
-Accesos en Panel de pedidos:
-
-- Panel principal → Generales → Vales.
-- Selector de módulo de la captura embebida → Generales → Factura → Vales
-  (Vales aparece inmediatamente después de Factura).
-
-El panel pausa su actualización automática mientras está abierta la herramienta
-y la reanuda al cerrar. No requiere seleccionar un pedido en la tabla del panel
-ni modifica los parámetros de su captura de pedidos.
+Acceso: Selector de módulo → Generales → Vales.
 
 Seleccione la factura en el combo de solo lectura, capture un número entero de
 vale y lea los códigos de barras de los productos entregados. El combo identifica
@@ -28,7 +20,7 @@ los códigos de sus productos físicos.
 
 ## Control
 
-- Origen: `zvwFacturacionAnticipada2`, `TypeID = 2`, `Status = 0`.
+- Origen: `zvwFacturacionAnticipada2`, `TypeID = 2`, `Status IN (0, 2)`.
 - `NumeroVales` se interpreta como el cupo total autorizado, sin decrementarlo.
 - Vales utilizados: cantidad de registros con `Status = 0` y `DeletedOn IS NULL`
   en `zvwValesFacturasActicipadas` para la factura.
@@ -101,3 +93,11 @@ Antes de usar en producción, comprobar en una base de pruebas:
    kardex y valorización comercial en el control, con `MontoVale = 0`.
 
 No se ejecutaron salidas, inserciones ni cambios de esquema contra la base real.
+
+### Captura manual
+
+Después de seleccionar la factura, use **Buscar producto**. Busque por nombre o clave, seleccione el producto, capture una cantidad mayor que cero y pulse **Agregar al vale**. Se permiten cantidades decimales. Se aplica la lista de precios del cliente y se conservan las restricciones de productos de la factura y las validaciones al guardar. El código de barras sigue disponible.
+
+Las salidas generadas por vales se clasifican con `docDocument.CustomCbo = 18` (SALIDA DE FACTURACIÓN ANTICIPADA).
+
+Al registrar un vale, la factura pasa a `Status = 2` (parcialmente surtida). Si se agota el cupo de vales o el saldo, pasa a `Status = 1` (surtida). La selección incluye estados 0 y 2 para permitir continuar el surtido.

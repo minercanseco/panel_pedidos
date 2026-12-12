@@ -93,6 +93,31 @@ class ValesTest(unittest.TestCase):
         self.assertIs(modelo.bd, self.datos)
     def guardar(self, **cambios):
         return self.modelo.guardar(factura(), '139', [partida(**cambios)])
+    def test_manual_conserva_cantidad_y_precio_cliente(self):
+        p = self.modelo.capturar_manual(20, '2.5', factura())
+        self.assertEqual(p['cantidad'], Decimal('2.5'))
+        self.assertEqual(p['total'], Decimal('250'))
+        self.assertEqual(self.datos.lista, ((20, 4), dict(no_en_venta=True, business_entity_id=50)))
+
+    def test_manual_rechaza_cantidades_invalidas(self):
+        for cantidad in ('0', '-1', 'NaN', 'Infinity', 'abc', ''):
+            with self.subTest(cantidad=cantidad), self.assertRaises(ValueError):
+                self.modelo.capturar_manual(20, cantidad, factura())
+
+    def test_manual_respeta_restriccion_de_factura(self):
+        self.datos.productos_factura = set()
+        with self.assertRaisesRegex(ValueError, 'no está incluido'):
+            self.modelo.capturar_manual(20, '1', factura(RestringirProductos=1))
+
+    def test_busqueda_por_clave_y_nombre(self):
+        from unittest.mock import Mock
+        self.datos.buscar_product_id_termino = Mock(return_value=[{'ProductID': 20}])
+        self.assertEqual(self.modelo.buscar_productos('carne')[0]['ProductID'], 20)
+        self.datos.buscar_product_id_termino.assert_called_once_with('carne')
+        self.assertEqual(self.modelo.buscar_productos('20', 'Clave')[0]['ProductID'], 20)
+        with self.assertRaises(ValueError):
+            self.modelo.buscar_productos(' ')
+
     def test_captura_usa_peso_y_lista_del_cliente(self):
         p = self.modelo.capturar_codigo('codigo', factura())
         self.assertEqual(p['cantidad'], Decimal('.500'))
@@ -133,6 +158,27 @@ class ValesTest(unittest.TestCase):
     def test_guardado_libre_acepta_producto_ajeno(self):
         self.datos.productos_factura = set()
         self.assertEqual(self.guardar(), 'SA123')
+    def test_primer_vale_marca_factura_parcialmente_surtida(self):
+        self.datos.actual = factura(Aplicados=0, Pendientes=3, Saldo=300)
+        self.guardar()
+        self.assertIn(
+            ('UPDATE dbo.zvwFacturacionAnticipada2 SET Status = 2 WHERE DocumentID = ?', (100,)),
+            self.datos.comandos)
+        self.assertFalse(any('SET Status = 1' in sql for sql, _ in self.datos.comandos))
+
+    def test_consulta_incluye_facturas_parciales_y_excluye_completas(self):
+        self.assertIn('F.Status IN (0, 2)', self.modelo.CONSULTA)
+
+    def test_salida_se_clasifica_como_facturacion_anticipada(self):
+        self.guardar()
+        actualizaciones = [(sql, params) for sql, params in self.datos.comandos
+                           if 'SourceDocumentID = ?' in sql]
+        self.assertEqual(len(actualizaciones), 1)
+        sql, params = actualizaciones[0]
+        self.assertIn('CustomCbo = 18', sql)
+        self.assertIn('ModuleID = 203', sql)
+        self.assertEqual(params[-1], 123)
+
     def test_salida_y_control_usan_metodos_nativos(self):
         self.assertEqual(self.guardar(), 'SA123')
         self.assertEqual(self.datos.items[0][4:7], (0, Decimal(40), Decimal(40)))
@@ -308,3 +354,27 @@ class AvisoValeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SeleccionProductoValeTest(unittest.TestCase):
+    def test_seleccion_usa_id_del_producto_en_lugar_de_posicion(self):
+        from unittest.mock import Mock
+        from herramientas.capturar_documento.herramientas.vales.buscar_producto import BuscarProducto
+        popup = BuscarProducto.__new__(BuscarProducto)
+        popup.ventanas = Mock()
+        popup.productos = {20: {'ProductID': 20, 'ProductName': 'Carne'}}
+        popup.ventanas.obtener_seleccion_filas_treeview.return_value = ('I004',)
+        popup.ventanas.procesar_fila_treeview.return_value = {'ProductID': '20'}
+        self.assertEqual(popup.producto_seleccionado()['ProductID'], 20)
+        popup.seleccionar()
+        popup.ventanas.desbloquear_componente.assert_called_once_with('btn_agregar')
+
+    def test_sin_seleccion_deshabilita_agregar(self):
+        from unittest.mock import Mock
+        from herramientas.capturar_documento.herramientas.vales.buscar_producto import BuscarProducto
+        popup = BuscarProducto.__new__(BuscarProducto)
+        popup.ventanas = Mock()
+        popup.ventanas.obtener_seleccion_filas_treeview.return_value = ()
+        popup.seleccionar()
+        popup.ventanas.bloquear_componente.assert_any_call('btn_agregar')
+        popup.ventanas.desbloquear_componente.assert_not_called()

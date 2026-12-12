@@ -1,9 +1,7 @@
 """Acceso desde Generales: selección de factura y captura valorizada por barcode."""
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 from decimal import Decimal
-
-from cayal.ventanas import Ventanas
 
 from .modelo import ModeloVales, moneda
 
@@ -16,83 +14,9 @@ class Vales:
         self.partidas = []
         self.guardando = False
         self._validando_vale = False
-        master.title('Vales de facturas anticipadas')
-        master.geometry('1080x680')
-        
-        master.grid_columnconfigure(0, weight=1)
-        master.grid_rowconfigure(4, weight=2)
-        encabezado = ttk.Frame(master, padding=8)
-        encabezado.grid(row=0, column=0, sticky='ew')
-        encabezado.grid_columnconfigure(1, weight=1)
-        ttk.Label(encabezado, text='Factura anticipada:').grid(row=0, column=0, sticky='w')
-        self.facturas = ttk.Combobox(encabezado, state='readonly', width=75)
-        self.facturas.grid(row=0, column=1, padx=8, sticky='ew')
-        self.facturas.bind('<<ComboboxSelected>>', self.seleccionar)
-        ttk.Button(encabezado, text='Actualizar', command=self.actualizar).grid(row=0, column=2)
-        formulario = ttk.LabelFrame(master, text='Información de la factura', padding=12)
-        formulario.grid(row=1, column=0, padx=8, pady=(0, 4), sticky='ew')
-        formulario.grid_columnconfigure(1, weight=1)
-        formulario.grid_columnconfigure(3, weight=1)
-        self.campos_factura = {}
-        for indice, nombre in enumerate((
-                'Factura', 'Cliente', 'Pedido', 'Lista de precios',
-                'Total factura', 'Importe surtido', 'Vales autorizados',
-                'Vales aplicados', 'Vales pendientes', 'Saldo disponible')):
-            fila, columna = divmod(indice, 2)
-            columna *= 2
-            ttk.Label(formulario, text=nombre + ':').grid(
-                row=fila, column=columna, padx=(0, 8), pady=4, sticky='w',
-            )
-            variable = tk.StringVar(master=master, value='')
-            self.campos_factura[nombre] = variable
-            ttk.Entry(formulario, textvariable=variable, state='readonly').grid(
-                row=fila, column=columna + 1, padx=(0, 16), pady=4, sticky='ew',
-            )
-        self.info = ttk.Label(master, text='Seleccione una factura con saldo y vales pendientes.', padding=8)
-        self.info.grid(row=2, column=0, sticky='ew')
-        captura = ttk.Frame(master, padding=8)
-        captura.grid(row=3, column=0, sticky='ew')
-        ttk.Label(captura, text='Número de vale:').pack(side='left')
-        self.clave = ttk.Entry(captura, width=15)
-        self.clave.pack(side='left', padx=8)
-        self.clave.bind('<Return>', self.confirmar_numero_vale)
-        self.clave.bind('<FocusOut>', self.validar_numero_vale)
-        ttk.Label(captura, text='Código de barras:').pack(side='left')
-        self.codigo = ttk.Entry(captura, width=32, state='disabled')
-        self.codigo.pack(side='left', padx=8)
-        self.codigo.bind('<Return>', self.capturar)
-        self.agregar = ttk.Button(captura, text='Agregar', command=self.capturar, state='disabled')
-        self.agregar.pack(side='left')
-        self.detalle = self._tabla(4, (
-            ('Clave', 120), ('Producto', 330), ('Cantidad', 95),
-            ('Precio sin impuestos', 155), ('Importe con impuestos', 155),
-        ))
-        pie = ttk.Frame(master, padding=8)
-        pie.grid(row=5, column=0, sticky='ew')
-        ttk.Button(pie, text='Quitar seleccionado', command=self.quitar).pack(side='left')
-        self.total = ttk.Label(pie, text='Total: $0.00', padding=8)
-        self.total.pack(side='left')
-        self.guardar_btn = ttk.Button(pie, text='Generar salida y aplicar vale', command=self.guardar, state='disabled')
-        self.guardar_btn.pack(side='right')
-        ttk.Button(pie, text='Cerrar', command=self.cerrar).pack(side='right', padx=8)
-        master.protocol('WM_DELETE_WINDOW', self.cerrar)
+        from .interfaz import InterfazVales
+        self.interfaz = InterfazVales(self)
         self.actualizar()
-        master.after_idle(lambda: Ventanas(master).centrar_ventana_ttkbootstrap())
-
-    def _tabla(self, fila, columnas):
-        contenedor = ttk.Frame(self.master, padding=(8, 0))
-        contenedor.grid(row=fila, column=0, sticky='nsew')
-        contenedor.grid_columnconfigure(0, weight=1)
-        contenedor.grid_rowconfigure(0, weight=1)
-        tabla = ttk.Treeview(contenedor, columns=[c[0] for c in columnas], show='headings', selectmode='browse')
-        for nombre, ancho in columnas:
-            tabla.heading(nombre, text=nombre)
-            tabla.column(nombre, width=ancho)
-        barra = ttk.Scrollbar(contenedor, command=tabla.yview)
-        tabla.configure(yscrollcommand=barra.set)
-        tabla.grid(row=0, column=0, sticky='nsew')
-        barra.grid(row=0, column=1, sticky='ns')
-        return tabla
 
     def error(self, error):
         messagebox.showerror('Vales', str(error), parent=self.master)
@@ -146,7 +70,7 @@ class Vales:
 
     def _estado(self, habilitado):
         estado = 'normal' if habilitado else 'disabled'
-        for widget in (self.codigo, self.agregar, self.guardar_btn):
+        for widget in (self.codigo, self.agregar, self.buscar_btn, self.guardar_btn):
             widget.configure(state=estado)
 
     def seleccionar(self, _evento=None):
@@ -217,6 +141,12 @@ class Vales:
         finally:
             self.codigo.delete(0, tk.END)
             self.codigo.focus_set()
+
+    def buscar_producto(self):
+        if not self.factura or self.guardando:
+            return
+        from .buscar_producto import BuscarProducto
+        BuscarProducto(self)
 
     def quitar(self):
         seleccion = self.detalle.selection()

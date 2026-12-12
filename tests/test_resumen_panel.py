@@ -48,14 +48,26 @@ class ResumenPanelTest(unittest.TestCase):
         ventanas.insertar_input_componente.assert_any_call(
             'lbl_resumen_anexos', 'Anexos: 2'
         )
-        self.assertEqual(ventanas.insertar_input_componente.call_count, 8)
+        self.assertEqual(ventanas.insertar_input_componente.call_count, 10)
 
     def test_resumen_procedimiento_sin_resultados_limpia_contadores(self):
         self.modelo.base_de_datos = Mock()
         self.modelo.base_de_datos.fetchall.return_value = []
         resumen = self.modelo.obtener_resumen_pedidos('2026-12-03')
-        self.assertEqual(len(resumen), 10)
-        self.assertTrue(all(valor == 0 for valor in resumen.values()))
+        self.assertEqual(len(resumen), 12)
+        self.assertTrue(all(resumen[k] == 0 for k in resumen if k not in ('kilos_producidos', 'piezas_producidas')))
+        self.assertIsNone(resumen['kilos_producidos'])
+        self.assertIsNone(resumen['piezas_producidas'])
+
+    def test_produccion_conserva_decimales_y_cero_real(self):
+        from decimal import Decimal
+        self.modelo.base_de_datos = Mock()
+        self.modelo.base_de_datos.fetchall.return_value = [{
+            'kilos_producidos': Decimal('1234.567890'), 'piezas_producidas': 0,
+        }]
+        resumen = self.modelo.obtener_resumen_pedidos('2026-12-12')
+        self.assertEqual(Decimal('1234.567890'), resumen['kilos_producidos'])
+        self.assertEqual(0, resumen['piezas_producidas'])
 
     def test_categorias_excluyentes_no_restan_cancelados_dos_veces(self):
         filas = [self.pedido(), self.pedido(OrderTypeID=2),
@@ -115,7 +127,7 @@ class ResumenPanelTest(unittest.TestCase):
                              ('anexos', 'Anexos: 40'), ('cambios', 'Cambios: 30'),
                              ('cancelados', 'Cancelados: 14')):
             ventanas.insertar_input_componente.assert_any_call(f'lbl_resumen_{clave}', texto)
-        self.assertEqual(ventanas.insertar_input_componente.call_count, 8)
+        self.assertEqual(ventanas.insertar_input_componente.call_count, 10)
 
     def test_pago_prioridad_y_tipo_entrega_no_sustituyen_la_puntualidad(self):
         filas = [self.pedido(PaymentConfirmedID=2), self.pedido(PaymentConfirmedID=3),

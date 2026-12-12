@@ -31,19 +31,19 @@ BEGIN
     ;WITH OrdenesFecha AS
     (
         SELECT P.OrderDocumentID, P.BusinessEntityID, P.CreatedBy, P.ZoneID,
-               P.ScheduleID, P.StatusID, P.OrderTypeID, P.CancelledOn, P.DeliveryPromise, P.RelatedOrderID
+               P.ScheduleID, P.StatusID, P.OrderTypeID, P.CancelledOn, P.DeliveryPromise
         FROM dbo.docDocumentOrderCayal P
         WHERE P.DeliveryPromise >= @Fecha AND P.DeliveryPromise < @FechaFin
         UNION ALL
         SELECT P.OrderDocumentID, P.BusinessEntityID, P.CreatedBy, P.ZoneID,
-               P.ScheduleID, P.StatusID, P.OrderTypeID, P.CancelledOn, P.DeliveryPromise, P.RelatedOrderID
+               P.ScheduleID, P.StatusID, P.OrderTypeID, P.CancelledOn, P.DeliveryPromise
         FROM dbo.docDocumentOrderCayal P
         WHERE P.DeliveryPromise IS NULL
           AND P.CreatedOn >= @Fecha AND P.CreatedOn < @FechaFin
     ),
     Base AS
     (
-        SELECT P.OrderDocumentID, P.OrderTypeID, P.DeliveryPromise, P.RelatedOrderID,
+        SELECT P.OrderTypeID,
             Cancelado = CASE WHEN P.CancelledOn IS NOT NULL OR P.StatusID = 10
                 THEN 1 ELSE 0 END,
             Pendiente = CASE WHEN P.CancelledOn IS NULL
@@ -60,117 +60,6 @@ BEGIN
           AND EXISTS (SELECT 1 FROM dbo.engUser U WHERE U.UserID = P.CreatedBy)
           AND EXISTS (SELECT 1 FROM dbo.OrderStatusTypesCayal S WHERE S.TypeStatusID = P.StatusID)
           AND EXISTS (SELECT 1 FROM dbo.orgZone Z WHERE Z.ZoneID = P.ZoneID)
-    ),
-    -- Se usa estrictamente DeliveryPromise para los volúmenes del día.
-    OrdenesVolumen AS
-    (
-        SELECT DISTINCT B.OrderDocumentID,
-            CASE WHEN B.OrderTypeID IN (2,3)
-                AND ISNULL(B.RelatedOrderID,0) > 0 THEN B.RelatedOrderID
-                ELSE B.OrderDocumentID END AS PedidoBaseID
-        FROM Base B
-        WHERE B.Cancelado = 0
-          AND B.DeliveryPromise >= @Fecha AND B.DeliveryPromise < @FechaFin
-    ),
-    -- Un documento puede estar relacionado por ambas vías: UNION lo deduplica.
-    RelacionesDocumentos AS
-    (
-        SELECT D.OrderDocumentID, D.DocumentID
-        FROM dbo.docDocument D
-        WHERE D.CancelledOn IS NULL AND ISNULL(D.OrderDocumentID,0) > 0
-        UNION
-        SELECT R.OrderDocumentID, D.DocumentID
-        FROM dbo.OrderInvoiceDocumentCayal R
-        INNER JOIN dbo.docDocument D ON D.DocumentID = R.DocumentID
-        WHERE D.CancelledOn IS NULL
-    ),
-    GruposConDocumentos AS
-    (
-        SELECT DISTINCT O.PedidoBaseID
-        FROM OrdenesVolumen O
-        INNER JOIN RelacionesDocumentos R ON R.OrderDocumentID = O.PedidoBaseID
-        INNER JOIN dbo.docDocumentOrderCayal P ON P.OrderDocumentID = O.PedidoBaseID
-        WHERE P.CancelledOn IS NULL AND P.StatusID <> 10
-          AND P.DeliveryPromise >= @Fecha AND P.DeliveryPromise < @FechaFin
-    ),
-    DocumentosVolumen AS
-    (
-        -- La venta puede incluir pedido, anexos y cambios juntos.
-        -- Se cuenta cada documento una vez y se omite el respaldo de ese grupo.
-        SELECT DISTINCT R.DocumentID
-        FROM RelacionesDocumentos R
-        INNER JOIN GruposConDocumentos G ON G.PedidoBaseID = R.OrderDocumentID
-    ),
-    OrdenesSinDocumento AS
-    (
-        SELECT O.OrderDocumentID FROM OrdenesVolumen O
-        WHERE NOT EXISTS (SELECT 1 FROM GruposConDocumentos G
-            WHERE G.PedidoBaseID = O.PedidoBaseID)
-    ),
-    Capturadas AS
-    (
-        SELECT O.OrderDocumentID, I.DocumentItemID, I.ProductID, I.ClaveUnidad,
-               I.Quantity, I.CayalPiece, I.ItemProductionStatusModified
-        FROM OrdenesSinDocumento O
-        CROSS APPLY dbo.[zvwBuscarPartidasPedidoCayal-DocumentID](O.OrderDocumentID) I
-        WHERE I.DeletedOn IS NULL
-    ),
-    Finalizadas AS
-    (
-        SELECT O.OrderDocumentID, I.DocumentItemID, I.ProductID, I.ClaveUnidad,
-               I.Quantity, I.CayalPiece, I.ItemProductionStatusModified
-        FROM OrdenesSinDocumento O
-        CROSS APPLY dbo.[zvwBuscarPartidasFinalizadasPedidoCayal-DocumentID](O.OrderDocumentID) I
-        WHERE I.DeletedOn IS NULL
-    ),
-    PartidasVolumen AS
-    (
-        SELECT I.ProductID, I.ClaveUnidad, I.Quantity, I.CayalPiece
-        FROM DocumentosVolumen V
-        CROSS APPLY dbo.[zvwBuscarPartidasDocumentoCayal-DocumentID](V.DocumentID) I
-        WHERE EXISTS (SELECT 1 FROM dbo.docDocumentItem DI
-            WHERE DI.DocumentID = V.DocumentID AND DI.DocumentItemID = I.DocumentItemID
-              AND DI.DeletedOn IS NULL)
-
-        UNION ALL
-
-        -- 0 normal, 1 agregada y 2 editada: cantidad vigente del pedido.
-        SELECT I.ProductID, I.ClaveUnidad, I.Quantity, I.CayalPiece
-        FROM Capturadas I
-        WHERE ISNULL(I.ItemProductionStatusModified,0) IN (0,1,2)
-
-        UNION ALL
-
-        -- 4 finalizada: sustituir por el surtido real, sin sumar la capturada.
-        SELECT F.ProductID, F.ClaveUnidad, F.Quantity, F.CayalPiece
-        FROM Finalizadas F
-        WHERE F.DocumentItemID > 0 AND EXISTS (
-            SELECT 1 FROM Capturadas I
-            WHERE I.OrderDocumentID = F.OrderDocumentID
-              AND I.DocumentItemID = F.DocumentItemID
-              AND I.ItemProductionStatusModified = 4)
-
-        UNION ALL
-
-        -- Agregadas directamente al surtir: no tienen partida original.
-        SELECT F.ProductID, F.ClaveUnidad, F.Quantity, F.CayalPiece
-        FROM Finalizadas F
-        WHERE ISNULL(F.DocumentItemID,0) = 0
-    ),
-    Produccion AS
-    (
-        -- Conserva los nombres de salida para compatibilidad con el panel.
-        -- KGM aporta kilos; H87 aporta piezas. Las piezas registradas en
-        -- artículos pesados se conservan mediante CayalPiece.
-        SELECT
-            kilos_producidos = COALESCE(SUM(CASE WHEN I.ClaveUnidad = 'KGM'
-                THEN CONVERT(decimal(18,6), I.Quantity) ELSE CONVERT(decimal(18,6),0) END),0),
-            piezas_producidas = COALESCE(SUM(CASE
-                WHEN I.ClaveUnidad = 'H87' THEN CONVERT(decimal(18,6), I.Quantity)
-                WHEN I.ClaveUnidad = 'KGM' THEN CONVERT(decimal(18,6), ISNULL(I.CayalPiece,0))
-                ELSE CONVERT(decimal(18,6),0) END),0)
-        FROM PartidasVolumen I
-        WHERE I.ProductID <> 5606
     ),
     Resumen AS
     (
@@ -190,7 +79,6 @@ BEGIN
             sin_horario = COALESCE(SUM(CASE WHEN Pendiente = 1 AND FechaHoraEntrega IS NULL THEN 1 ELSE 0 END),0)
         FROM Base
     )
-    SELECT R.*, P.kilos_producidos, P.piezas_producidas
-    FROM Resumen R CROSS JOIN Produccion P;
+    SELECT * FROM Resumen;
 END;
 GO

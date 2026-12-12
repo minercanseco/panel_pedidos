@@ -216,8 +216,6 @@ class InterfazPanelPedidos:
             ('en_tiempo', 'En tiempo: 0', 2, 0, 2, 'success'),
             ('proximos', 'Próximos: 0', 2, 2, 2, 'warning'),
             ('retrasados', 'Retrasos: 0', 2, 4, 2, 'danger'),
-            ('kilos_producidos', 'Kilos del día: —', 3, 0, 3, 'default'),
-            ('piezas_producidas', 'Piezas del día: —', 3, 3, 3, 'default'),
         )
         colores = {
             'primary': ('#e6eefb', '#174783'),

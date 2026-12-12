@@ -579,11 +579,6 @@ class ControladorPanelPedidos:
             'proximos': f"Próximos: {resumen['proximos']}",
             'retrasados': f"Retrasos: {resumen['retrasados']}",
         }
-        for clave, etiqueta in (('kilos_producidos', 'Kilos del día'),
-                                ('piezas_producidas', 'Piezas del día')):
-            valor = resumen.get(clave) if fecha else None
-            textos[clave] = (f'{etiqueta}: {valor:,.3f}' if valor is not None
-                             else f'{etiqueta}: —')
         for clave, texto in textos.items():
             self._interfaz.ventanas.insertar_input_componente(f'lbl_resumen_{clave}', texto)
 

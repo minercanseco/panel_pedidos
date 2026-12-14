@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import MagicMock
+from cayal.cliente import Cliente
 
 from herramientas.herramientas_panel.asociar_pedido_web import AsociarPedidoWeb
 
@@ -40,6 +41,39 @@ class AsociarPedidoWebTests(unittest.TestCase):
         self.assertEqual(direccion['AddressDetailID'], 0)
         self.assertEqual(direccion['Celular'], '9811234567')
         self.ventana._base_de_datos.buscar_detalle_de_direccion.assert_not_called()
+
+    def test_crear_cliente_pickup_sin_copiar_domicilio_cedis(self):
+        self.ventana._obtener_info_usuario = MagicMock(return_value={
+            'EsInvitado': True, 'FullName': 'Miner canseco',
+            'ContactPhone': '9811167943', 'ContactEmail': None,
+            'CaptureMode': 'pickup', 'DeliveryMethod': 'pickup',
+            'AddressDetailID': 1, 'ZoneID': 1048, 'UUID': 'pedido-uuid',
+            'InvoiceRequested': 0,
+        })
+        self.ventana._base_de_datos.fetchone.side_effect = ['RECOLECCION', 0]
+        cliente = Cliente()
+        self.ventana._settear_valores_formulario_a_cliente(cliente)
+        self.assertEqual(cliente.official_name, 'Miner canseco')
+        self.assertEqual(cliente.phone, '9811167943')
+        self.assertEqual(cliente.address_fiscal_detail_id, 0)
+        self.assertEqual(cliente.address_fiscal_street, '')
+        self.assertEqual(cliente.zone_id, 1048)
+        self.assertEqual(cliente.official_number, 'XAXX010101000')
+        self.assertEqual(cliente.receptor_uso_cfdi, 'S01')
+        self.ventana._base_de_datos.buscar_detalle_de_direccion.assert_not_called()
+
+    def test_asociar_invitado_conserva_cuenta_cero_y_direccion_compartida(self):
+        self.ventana._info_pedido = {
+            'OrderDocumentID': 208764, 'UUID': 'pedido-uuid', 'UserClientID': 0,
+        }
+        self.ventana._base_de_datos.fetchall.return_value = []
+        self.ventana._asociar_informacion_y_pedido_cliente_existente(900)
+        sql, parametros = self.ventana._base_de_datos.command.call_args.args
+        self.assertEqual(parametros[:4], (900, 208764, 0, 'pedido-uuid'))
+        self.assertIn('G.OperationalAddressDetailID = D.AddressDetailID', sql)
+        self.assertIn("G.CaptureMode IN ('pickup', 'location')", sql)
+        self.assertIn('IF ISNULL(@UserClientID, 0) > 0', sql)
+        self.assertNotIn('SET BusinessEntityID = @BusinessEntityID,', sql)
 
     def test_direccion_cedis_se_busca_por_address_detail_id(self):
         self.ventana._base_de_datos.buscar_detalle_de_direccion.return_value = [

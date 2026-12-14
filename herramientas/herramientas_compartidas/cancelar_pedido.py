@@ -19,6 +19,10 @@ class CancelarPedido:
         self._crear_componentes_forma()
         self._cargar_eventos()
         self._buscar_info_pedido()
+        if not self._info_pedido:
+            self._ventanas.mostrar_mensaje('No se encontró el pedido seleccionado. Actualice el panel.')
+            self._master.destroy()
+            return
         self._buscar_motivos_cancelacion()
         self._rellenar_componentes_forma()
 
@@ -43,7 +47,19 @@ class CancelarPedido:
         self._ventanas.cargar_eventos(eventos)
 
     def _buscar_info_pedido(self):
-        consulta = self._base_de_datos.buscar_info_documento_pedido_cayal(self._order_document_id)
+        # La cancelación sólo necesita la cabecera; una dirección faltante o
+        # compartida no debe ocultar el pedido en la función general de consulta.
+        consulta = self._base_de_datos.fetchall("""
+            SELECT D.OrderDocumentID, D.CreatedOn, D.UserID,
+                   D.CancelledOn, D.CancelledComment, D.CancelledReasonID,
+                   CONCAT(D.FolioPrefix, D.Folio) AS DocFolio,
+                   COALESCE(E.OfficialName, 'Cliente no definido') AS OfficialName,
+                   R.Value AS CancelledReason
+            FROM dbo.docDocumentOrderCayal D
+            LEFT JOIN dbo.orgBusinessEntity E ON E.BusinessEntityID = D.BusinessEntityID
+            LEFT JOIN dbo.OrderCancelReasons R ON R.ID = D.CancelledReasonID
+            WHERE D.OrderDocumentID = ?
+        """, (self._order_document_id,))
         if consulta:
             self._info_pedido = consulta[0]
 

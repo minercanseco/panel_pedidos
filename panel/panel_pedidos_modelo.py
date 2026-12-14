@@ -7,7 +7,7 @@ import platform
 import tempfile
 from datetime import datetime
 
-from cayal.comandos_base_datos import ComandosBaseDatos
+from herramientas.base_datos_precios_web import ComandosBaseDatos
 from cayal.util import Utilerias
 
 

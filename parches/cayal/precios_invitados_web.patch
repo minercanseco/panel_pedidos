@@ -1,0 +1,81 @@
+--- a/cayal/comandos_base_datos.py
++++ b/cayal/comandos_base_datos.py
+@@ -3888,7 +3888,10 @@
+                 DECLARE @OrderDocumentID INT = ?
+                 DECLARE @StatusID INT = (SELECT TOP 1 StatusID FROM docDocumentOrderCayal WHERE OrderDocumentID = @OrderDocumentID)
+                 
+-                IF @StatusID < 4
++                IF @StatusID < 4 AND NOT EXISTS (
++                    SELECT 1 FROM dbo.engWebGuestOrderData G
++                    WHERE G.OrderDocumentID = @OrderDocumentID
++                )
+                     BEGIN
+                         UPDATE DT SET DT.UnitPrice=P.SalePrice, DT.Total=DT.Quantity*P.SalePrice, DT.TaxPerc=ROUND(PRO.TaxPerc,2,0),DT.ClaveUnidad=PRO.ClaveUnidad
+                         FROM docDocumentOrderCayal D INNER JOIN
+--- a/cayal/funciones_acceso_facil.py
++++ b/cayal/funciones_acceso_facil.py
+@@ -1049,6 +1049,10 @@
+                         ON DT.ProductID = PRO.ProductID
+                     WHERE
+                         D.DocumentID = @Documento
++                        AND NOT EXISTS (
++                            SELECT 1 FROM dbo.engWebGuestOrderData G
++                            WHERE G.OrderDocumentID = D.OrderDocumentID
++                        )
+                         AND DT.ProductID <> 5606
+                         AND COALESCE(PE.SalePrice, P.SalePrice) IS NOT NULL;
+                     """
+@@ -1081,6 +1085,8 @@
+                     AND PE.DeletedOn IS NULL
+                     AND PE.Status = 1
+                     AND D.OrderTypeOriginID <> 6
++                    AND NOT EXISTS (SELECT 1 FROM dbo.engWebGuestOrderData G
++                                    WHERE G.OrderDocumentID = D.OrderDocumentID)
+                     AND DT.ProductID <> 5606
+ 
+                 UPDATE DT
+@@ -1108,6 +1114,8 @@
+                     AND PE.DeletedOn IS NULL
+                     AND PE.Status = 1
+                     AND D.OrderTypeOriginID <> 6
++                    AND NOT EXISTS (SELECT 1 FROM dbo.engWebGuestOrderData G
++                                    WHERE G.OrderDocumentID = D.OrderDocumentID)
+                     AND DT.ProductID <> 5606
+                     
+                 UPDATE DT
+@@ -1135,6 +1143,8 @@
+                     AND PE.DeletedOn IS NULL
+                     AND PE.Status = 1
+                     AND D.OrderTypeOriginID <> 6
++                    AND NOT EXISTS (SELECT 1 FROM dbo.engWebGuestOrderData G
++                                    WHERE G.OrderDocumentID = D.OrderDocumentID)
+                     AND DT.ProductID <> 5606
+                 """
+         self.comando_sql(sql)
+@@ -1174,6 +1184,8 @@
+                         AND PE.DeletedOn IS NULL
+                         AND PE.Status = 1
+                         AND D.OrderTypeOriginID <> 6
++                    AND NOT EXISTS (SELECT 1 FROM dbo.engWebGuestOrderData G
++                                    WHERE G.OrderDocumentID = D.OrderDocumentID)
+                         AND DT.ProductID <> 5606
+                         ;
+                 
+@@ -1201,6 +1213,8 @@
+                         AND PE.DeletedOn IS NULL
+                         AND PE.Status = 1
+                         AND D.OrderTypeOriginID <> 6
++                    AND NOT EXISTS (SELECT 1 FROM dbo.engWebGuestOrderData G
++                                    WHERE G.OrderDocumentID = D.OrderDocumentID)
+                         AND DT.ProductID <> 5606
+                         ;
+                 
+@@ -1228,6 +1242,8 @@
+                         AND PE.DeletedOn IS NULL
+                         AND PE.Status = 1
+                         AND D.OrderTypeOriginID <> 6
++                    AND NOT EXISTS (SELECT 1 FROM dbo.engWebGuestOrderData G
++                                    WHERE G.OrderDocumentID = D.OrderDocumentID)
+                         AND DT.ProductID <> 5606
+                         ;
+                 END

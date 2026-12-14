@@ -601,8 +601,24 @@ class HerramientasTimbrado:
 
             return fecha_pedido < self._modelo.hoy
 
-        def actualizar_precios_documento(document_id):
-            """Aplica al documento las listas y precios especiales del cliente."""
+        def actualizar_precios_documento(document_id, pedidos_origen):
+            """Conserva precios públicos si alguno de los pedidos es de invitado."""
+            ids = sorted({int(order_id) for order_id in pedidos_origen if order_id})
+            if ids:
+                invitados = self._base_de_datos.fetchall(
+                    'SELECT OrderDocumentID FROM dbo.engWebGuestOrderData '
+                    'WHERE OrderDocumentID IN (' + ','.join('?' for _ in ids) + ')',
+                    tuple(ids),
+                )
+                if invitados:
+                    self._interfaz.ventanas.mostrar_mensaje(
+                        mensaje=('Este documento incluye un pedido capturado desde la web como invitado. '
+                                 'Se conservarán los precios públicos de lista 2 de ese pedido, aunque '
+                                 'el cliente asociado tenga otra lista o precios especiales. '
+                                 'El documento conservará los precios capturados de sus pedidos de origen.'),
+                        tipo='info',
+                    )
+                    return
             order_type_origin_id = self._base_de_datos.fetchone(
                 '''
                 SELECT MAX(COALESCE(P.OrderTypeOriginID, 0))
@@ -650,6 +666,10 @@ class HerramientasTimbrado:
                 LEFT JOIN dbo.orgProduct PRO
                     ON DT.ProductID = PRO.ProductID
                 WHERE D.DocumentID = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM dbo.engWebGuestOrderData G
+                      WHERE G.OrderDocumentID = D.OrderDocumentID
+                  )
                   AND DT.DeletedOn IS NULL
                   AND DT.ProductID <> 5606
                   AND (ISNULL(DT.IsComponent, 0) = 1
@@ -961,7 +981,7 @@ class HerramientasTimbrado:
 
                     # El ajuste comercial trabaja sobre las partidas ya insertadas
                     # y debe ocurrir antes de calcular sus impuestos.
-                    actualizar_precios_documento(document_id)
+                    actualizar_precios_documento(document_id, [order_principal, order_document_id_original])
 
                     # Las partidas ya están completas; reconstruir ahora la
                     # afectación fiscal antes de relacionar o recalcular el pedido.
@@ -1046,7 +1066,7 @@ class HerramientasTimbrado:
                 address_detail_id
             )
 
-            actualizar_precios_documento(document_id)
+            actualizar_precios_documento(document_id, all_order_document_ids)
 
             # En documentos combinados se afecta una sola vez, después de
             # insertar las partidas de todos los pedidos incluidos.

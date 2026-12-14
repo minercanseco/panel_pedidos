@@ -110,6 +110,7 @@ class AsociarPedidoWeb:
 
         telefono = info_direccion.get('Celular') or info_direccion.get('Telefono')
 
+        self._es_invitado_web = bool(info.get('EsInvitado'))
         self._info_pedido['UUID'] = uuid
         self._info_pedido['UserClientID'] = info.get('UserClientID')
         self._info_pedido['AddressDetailID'] = info.get('AddressDetailID')
@@ -429,7 +430,12 @@ class AsociarPedidoWeb:
             business_entity_id = self._crear_cliente_desde_web()
 
         self._asociar_informacion_y_pedido_cliente_existente(business_entity_id)
-        self._ventanas.mostrar_mensaje(mensaje='Cliente asociado satisfactoriamente', tipo='info')
+        mensaje = 'Cliente asociado satisfactoriamente.'
+        if self._es_invitado_web:
+            mensaje += ('\n\nEste pedido fue capturado desde la web como invitado. '
+                        'Se conservarán los precios públicos de lista 2, aunque el cliente '
+                        'asociado tenga otra lista o precios especiales.')
+        self._ventanas.mostrar_mensaje(mensaje=mensaje, tipo='info')
         self._master.destroy()
 
     def _settear_valores_formulario_a_cliente(self, cliente):

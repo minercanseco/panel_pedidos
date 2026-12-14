@@ -99,7 +99,7 @@ class AsociarPedidoWeb:
     def _rellenar_tabla(self):
         info = self._obtener_info_usuario()
         if not info:
-            return
+            raise ValueError('No se encontraron datos del invitado o cuenta web del pedido.')
 
         nombre = info.get('FullName')
         correo = info.get('Email')
@@ -132,6 +132,21 @@ class AsociarPedidoWeb:
             self._ventanas.rellenar_table_view('tbv_clientes', self._crear_columnas_tabla(), consulta)
 
     def _obtener_info_usuario(self):
+        invitados = self._base_de_datos.fetchall("""
+            SELECT G.*, D.UUID, D.UserClientID, D.AddressDetailID,
+                   G.ContactName AS FullName, G.ContactEmail AS Email,
+                   G.FiscalRFC AS RFC, G.FiscalRegime AS CompanyTypeName,
+                   G.FiscalUsoCFDI AS ReceptorUsoCFDI,
+                   G.FiscalPostalCode AS FiscalZipCode,
+                   G.FiscalMetodoPago AS MetodoPago, G.FiscalFormaPago AS FormaPago
+            FROM dbo.docDocumentOrderCayal D
+            INNER JOIN dbo.engWebGuestOrderData G
+                ON G.OrderDocumentID = D.OrderDocumentID AND G.WebOrderUUID = D.UUID
+            WHERE D.OrderDocumentID = ? AND ISNULL(D.UserClientID, 0) = 0
+        """, (self._info_pedido['OrderDocumentID'],))
+        if invitados:
+            return dict(invitados[0], EsInvitado=True)
+
         info = self._base_de_datos.fetchall("""
             SELECT TOP (1)
                 U.UserClientID,
@@ -158,10 +173,7 @@ class AsociarPedidoWeb:
                     C.UserClientID
             ) U
             WHERE D.OrderDocumentID = ?
-              AND (
-                    NULLIF(LTRIM(RTRIM(ISNULL(U.FirstOrderUUID, ''))), '') IS NULL
-                    OR U.FirstOrderUUID = D.UUID
-                  )
+
         """, (self._info_pedido['OrderDocumentID'],))
         if not info:
             return {}
@@ -169,6 +181,20 @@ class AsociarPedidoWeb:
         return info[0]
 
     def _obtener_info_direccion(self, info_usuario):
+        if info_usuario.get('EsInvitado'):
+            manual = info_usuario.get('CaptureMode') == 'address'
+            return {
+                'AddressDetailID': info_usuario.get('AddressDetailID') if manual else 0,
+                'AddressName': {'pickup': 'Recoger en tienda', 'location': 'Ubicación provisional',
+                                'address': 'Domicilio del invitado'}.get(info_usuario.get('CaptureMode'), ''),
+                'Street': info_usuario.get('AddressText') or '', 'ExtNumber': '',
+                'City': info_usuario.get('Colony') or '',
+                'ZipCode': info_usuario.get('PostalCode') or '',
+                'StateProvince': info_usuario.get('StateProvince') or '',
+                'Municipality': info_usuario.get('Municipality') or '',
+                'Celular': info_usuario.get('ContactPhone') or '',
+                'Comments': info_usuario.get('DeliveryComments') or '',
+            }
         address_detail_id = info_usuario.get('AddressDetailID') or 0
         uuid = info_usuario.get('UUID')
         direcciones = self._base_de_datos.buscar_detalle_de_direccion(
@@ -210,12 +236,14 @@ class AsociarPedidoWeb:
                 FROM orgCommunicationChannel CH
                 WHERE 
                     CH.DeletedOn IS NULL
-                    AND CH.ChannelTypeID = 2
+                    AND CH.ChannelTypeID IN (2, 3)
             ) Telefono 
                 ON E.BusinessEntityID = Telefono.BusinessEntityID
 
             WHERE 
                 E.DeletedOn IS NULL
+                AND E.BusinessEntityID <> 10276
+                AND EXISTS (SELECT 1 FROM orgCustomer C WHERE C.BusinessEntityID = E.BusinessEntityID)
 
                 AND
                 (
@@ -275,8 +303,11 @@ class AsociarPedidoWeb:
             customer_type_id = info_complementaria[0]['CustomerTypeID']
             cayal_customer_type_id = info_complementaria[0]['CayalCustomerTypeID']
             invoice = 0 if cayal_customer_type_id == 1 else 1
+        if not uuid or not business_entity_id or int(business_entity_id) == 10276:
+            raise ValueError('Faltan datos para asociar el pedido.')
         if uuid:
             self._base_de_datos.command("""
+                SET XACT_ABORT ON;
                 DECLARE @BusinessEntityID INT
                 DECLARE @OrderDocumentID INT
                 DECLARE @UserClientID INT
@@ -292,13 +323,35 @@ class AsociarPedidoWeb:
                 SET @Invoice = ?
                 SET @CustomerTypeID = ?
 
+                IF NOT EXISTS (SELECT 1 FROM orgBusinessEntity E
+                    INNER JOIN orgCustomer C ON C.BusinessEntityID = E.BusinessEntityID
+                    WHERE E.BusinessEntityID = @BusinessEntityID AND E.DeletedOn IS NULL)
+                    THROW 50003, 'El cliente seleccionado no existe o está eliminado.', 1;
+
                 SELECT @OfficialName = OfficialName
                 FROM orgBusinessEntity
                 WHERE BusinessEntityID = @BusinessEntityID
 
+                IF NOT EXISTS (SELECT 1 FROM docDocumentOrderCayal WITH (UPDLOCK, HOLDLOCK)
+                    WHERE OrderDocumentID = @OrderDocumentID AND UUID = @UUID
+                      AND BusinessEntityID = 10276
+                      AND ISNULL(UserClientID, 0) = ISNULL(@UserClientID, 0))
+                    THROW 50001, 'El pedido cambió o ya fue asociado. Actualice el panel.', 1;
+
+                IF EXISTS (SELECT 1 FROM engUserClient WITH (UPDLOCK, HOLDLOCK)
+                    WHERE UserClientID = @UserClientID AND LinkStatus = 1
+                      AND ISNULL(BusinessEntityID, 0) <> @BusinessEntityID)
+                    THROW 50002, 'La cuenta web ya está vinculada a otro cliente.', 1;
+
+                IF ISNULL(@UserClientID, 0) = 0 AND NOT EXISTS (
+                    SELECT 1 FROM engWebGuestOrderData G
+                    INNER JOIN docDocumentOrderCayal D ON D.OrderDocumentID = G.OrderDocumentID
+                    WHERE D.OrderDocumentID = @OrderDocumentID AND G.WebOrderUUID = @UUID
+                      AND G.OperationalAddressDetailID = D.AddressDetailID)
+                    THROW 50004, 'Los datos del invitado no coinciden con el pedido.', 1;
+
                 UPDATE docDocumentOrderCayal
-                SET BusinessEntityID = @BusinessEntityID,
-                    UserClientID = @UserClientID
+                SET BusinessEntityID = @BusinessEntityID
                 WHERE OrderDocumentID = @OrderDocumentID
                   AND UUID = @UUID
                   AND (UserClientID = @UserClientID OR UserClientID IS NULL OR UserClientID = 0)
@@ -306,7 +359,13 @@ class AsociarPedidoWeb:
                 UPDATE orgAddress
                 SET BusinessEntityID = @BusinessEntityID
                 WHERE UUID = @UUID
+                  AND AddressDetailID = (SELECT AddressDetailID FROM docDocumentOrderCayal
+                                         WHERE OrderDocumentID = @OrderDocumentID)
+                  AND ISNULL(BusinessEntityID, 0) IN (0, 10276)
+                  AND NOT EXISTS (SELECT 1 FROM engWebGuestOrderData G
+                      WHERE G.OrderDocumentID = @OrderDocumentID AND G.CaptureMode IN ('pickup', 'location'))
 
+                IF ISNULL(@UserClientID, 0) > 0
                 UPDATE engUserClient
                 SET
                     FullName = @OfficialName,
@@ -316,7 +375,7 @@ class AsociarPedidoWeb:
                     CustomerTypeID = @CustomerTypeID,
                     Invoice = @Invoice
                 WHERE UserClientID = @UserClientID
-                  AND FirstOrderUUID = @UUID
+                  AND (ISNULL(LinkStatus, 0) <> 1 OR BusinessEntityID = @BusinessEntityID)
             """, (
                 business_entity_id,
                 order_document_id,
@@ -338,8 +397,11 @@ class AsociarPedidoWeb:
         cliente = Cliente()
         self._settear_valores_formulario_a_cliente(cliente)
         business_entity_id = self._base_de_datos.crear_cliente(cliente, self._user_id, crear_direccion=False)
+        if not business_entity_id:
+            raise ValueError('No se pudo confirmar la creación del cliente.')
         cliente.business_entity_id = business_entity_id
-        self._merge_direccion(cliente)
+        if cliente.address_fiscal_detail_id:
+            self._merge_direccion(cliente)
 
         return business_entity_id
 
@@ -347,7 +409,7 @@ class AsociarPedidoWeb:
         seleccion = self._ventanas.obtener_input_componente('cbx_accion')
         business_entity_id = 0
 
-        if seleccion == 'Seleccione':
+        if seleccion not in ('Asociar', 'Crear cliente'):
             self._ventanas.mostrar_mensaje('Debe seleccionar una opción válida.')
             return
 
@@ -361,7 +423,7 @@ class AsociarPedidoWeb:
             respuesta = self._ventanas.mostrar_mensaje_pregunta(
                 mensaje='Se creará un cliente con la información proporcionada al capturar el pedido,'
                         '¿Está seguro de proceder?')
-            if not respuesta:
+            if respuesta is not True:
                 return
 
             business_entity_id = self._crear_cliente_desde_web()
@@ -373,22 +435,22 @@ class AsociarPedidoWeb:
     def _settear_valores_formulario_a_cliente(self, cliente):
 
         info_usuario = self._obtener_info_usuario()
-        nombre_cliente = info_usuario.get('FullName', 'Cliente Nuevo')
-        email = info_usuario.get('Email', None)
+        nombre_cliente = info_usuario.get('FiscalName') or info_usuario.get('FullName', 'Cliente Nuevo')
+        email = info_usuario.get('FiscalEmail') or info_usuario.get('Email')
         fiscal_zip_code = info_usuario.get('FiscalZipCode')
 
-        uso_cfdi = info_usuario.get('ReceptorUsoCFDI', None)
-        rfc = info_usuario.get('RFC', None)
-        metodo_pago = info_usuario.get('MetodoPago', None)
-        forma_pago = info_usuario.get('FormaPago', None)
-        regimen_fiscal = info_usuario.get('CompanyTypeName', None)
+        uso_cfdi = info_usuario.get('ReceptorUsoCFDI') or 'S01'
+        rfc = info_usuario.get('RFC') or 'XAXX010101000'
+        metodo_pago = info_usuario.get('MetodoPago') or 'PUE'
+        forma_pago = info_usuario.get('FormaPago') or '01'
+        regimen_fiscal = info_usuario.get('CompanyTypeName') or '616 - Sin obligaciones fiscales'
 
         info_direccion = self._obtener_info_direccion(info_usuario)
         if not info_direccion:
             return
 
         telefono = info_direccion.get('Celular') or info_direccion.get('Telefono')
-        zone_id = self._base_de_datos.fetchone(
+        zone_id = info_usuario.get('ZoneID') or self._base_de_datos.fetchone(
             'SELECT Top 1 ZoneID FROM zvwColoniasCampeche WHERE Colonia = ?',
             (info_direccion['City'],)
         )
@@ -396,6 +458,14 @@ class AsociarPedidoWeb:
             'SELECT ZoneName FROM orgZone WHERE ZoneID = ?',
             (zone_id,)
         )
+
+        # Una dirección operativa compartida no es el domicilio fiscal del cliente.
+        direccion_propia = self._base_de_datos.fetchone(
+            'SELECT COUNT(*) FROM orgAddress WHERE AddressDetailID=? AND UUID=?',
+            (info_direccion.get('AddressDetailID') or 0, info_usuario.get('UUID')),
+        )
+        if not direccion_propia:
+            info_direccion = dict(info_direccion, AddressDetailID=0)
 
         # -----------------------------------------
         # 1) Atributos de dirección fiscal del cliente
@@ -424,7 +494,7 @@ class AsociarPedidoWeb:
             'zone_id': zone_id,
             'company_type_name': regimen_fiscal,
             'official_number': rfc,
-            'cif': None,
+            'cif': info_usuario.get('FiscalCIF'),
             'forma_pago': forma_pago,
             'metodo_pago': metodo_pago,
             'receptor_uso_cfdi': uso_cfdi,
@@ -561,6 +631,7 @@ class AsociarPedidoWeb:
         ))
 
         self._base_de_datos.command(
-            'UPDATE orgAddress set AddressTypeID=1, IsMainAddress=1 where BusinessEntityID=?',
-            (cliente.business_entity_id,)
+            'UPDATE orgAddress SET AddressTypeID=1, IsMainAddress=1 '
+            'WHERE BusinessEntityID=? AND AddressDetailID=?',
+            (cliente.business_entity_id, cliente.address_fiscal_detail_id)
         )

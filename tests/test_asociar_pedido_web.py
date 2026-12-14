@@ -17,7 +17,7 @@ class AsociarPedidoWebTests(unittest.TestCase):
             'AddressDetailID': 1,
             'FiscalZipCode': '24020',
         }
-        self.ventana._base_de_datos.fetchall.return_value = [esperado]
+        self.ventana._base_de_datos.fetchall.side_effect = [[], [esperado]]
 
         resultado = self.ventana._obtener_info_usuario()
 
@@ -28,6 +28,18 @@ class AsociarPedidoWebTests(unittest.TestCase):
         self.assertIn('CROSS APPLY', sql)
         self.assertIn('U.FiscalZipCode', sql)
         self.assertEqual(parametros, (77,))
+
+    def test_invitado_no_requiere_cuenta(self):
+        self.ventana._base_de_datos.fetchall.return_value = [{
+            'ContactName': 'Invitado', 'FullName': 'Invitado', 'CaptureMode': 'location',
+            'AddressDetailID': 1, 'ContactPhone': '9811234567',
+        }]
+        info = self.ventana._obtener_info_usuario()
+        self.assertTrue(info['EsInvitado'])
+        direccion = self.ventana._obtener_info_direccion(info)
+        self.assertEqual(direccion['AddressDetailID'], 0)
+        self.assertEqual(direccion['Celular'], '9811234567')
+        self.ventana._base_de_datos.buscar_detalle_de_direccion.assert_not_called()
 
     def test_direccion_cedis_se_busca_por_address_detail_id(self):
         self.ventana._base_de_datos.buscar_detalle_de_direccion.return_value = [

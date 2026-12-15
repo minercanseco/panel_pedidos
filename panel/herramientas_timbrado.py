@@ -139,7 +139,7 @@ class HerramientasTimbrado:
 
             business_entity_id = fila['BusinessEntityID']
 
-            if business_entity_id != 10276:
+            if business_entity_id != 10276 and self._modelo.user_group_id not in (1, 5, 6, 15):
                 self._ventanas.mostrar_mensaje('El cliente no es válido para usar esta opción.')
                 return
 

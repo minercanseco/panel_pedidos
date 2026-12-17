@@ -1,0 +1,494 @@
+--- a/app/integration/service.py
++++ b/app/integration/service.py
+@@ -35,9 +35,11 @@
+         auth_repository=None,
+         order_repository=None,
+         idempotency_store: IdempotencyStore | None = None,
++        confirmation_catalog_service=None,
+     ) -> None:
+         self.settings = get_settings()
+-        self.catalog = catalog_service or CatalogService(force_erp=True)
++        self.catalog = catalog_service or CatalogService()
++        self._confirmation_catalog = confirmation_catalog_service
+         self.customer_repository = customer_repository
+         self.auth_repository = auth_repository
+         self.order_repository = order_repository
+@@ -60,18 +62,24 @@
+         ) if validated else self.settings.public_price_list_id
+         return profile, business_entity_id if validated else 0, price_list_id, validated
+ 
+-    def quote(self, request: QuoteRequest) -> QuoteResponse:
+-        _, business_entity_id, price_list_id, personalized = self._resolve_identity(request.identity.user_client_id)
++    def quote(self, request: QuoteRequest, *, force_erp: bool = False) -> QuoteResponse:
++        profile, business_entity_id, price_list_id, personalized = self._resolve_identity(request.identity.user_client_id)
++        # Only confirmation bypasses projections; resolve all unique products once.
++        catalog = self.catalog
++        if force_erp:
++            if self._confirmation_catalog is None:
++                self._confirmation_catalog = CatalogService(force_erp=True)
++            catalog = self._confirmation_catalog
++        catalog.set_pricing_user(profile)
++        ids = sorted({item.product_id for item in request.items})
++        products = catalog.get_products(ids, business_entity_id=business_entity_id, lista_precios=price_list_id)
++        products_by_id = {int(product['id']): product for product in products}
+         quoted_items: list[QuotedItem] = []
+         errors: list[str] = []
+         fiscal_lines = []
+ 
+         for requested in request.items:
+-            product = self.catalog.get_product(
+-                requested.product_id,
+-                business_entity_id=business_entity_id,
+-                lista_precios=price_list_id,
+-            )
++            product = products_by_id.get(requested.product_id)
+             if not product:
+                 errors.append(f'Producto {requested.product_id} no pertenece al catálogo comercial.')
+                 continue
+@@ -167,7 +175,7 @@
+         return round(float(colony.get('delivery_cost') or 0), 2)
+ 
+     def submit_order(self, request: InternalOrderRequest) -> InternalOrderResponse:
+-        quote = self.quote(request)
++        quote = self.quote(request, force_erp=True)
+         web_order_id = str(request.web_order_id)
+         if quote.errors:
+             return InternalOrderResponse(
+--- a/app/routers/internal_api.py
++++ b/app/routers/internal_api.py
+@@ -36,8 +36,10 @@
+ ):
+     require_internal_token(request, x_internal_token)
+     integration = InternalIntegrationService()
+-    _, business_entity_id, price_list_id, personalized = integration._resolve_identity(user_client_id)
+-    data = CatalogService().get_catalog(
++    profile, business_entity_id, price_list_id, personalized = integration._resolve_identity(user_client_id)
++    catalog_service = CatalogService()
++    catalog_service.set_pricing_user(profile)
++    data = catalog_service.get_catalog(
+         category=category,
+         search=q,
+         business_entity_id=business_entity_id,
+--- a/tests/test_phase3_integration_contract.py
++++ b/tests/test_phase3_integration_contract.py
+@@ -19,6 +19,12 @@
+     def __init__(self, stock=20):
+         self.stock = stock
+         self.calls = []
++
++    def set_pricing_user(self, user):
++        self.user = user
++
++    def get_products(self, product_ids, business_entity_id=0, lista_precios=2):
++        return [self.get_product(product_id, business_entity_id, lista_precios) for product_id in product_ids]
+ 
+     def get_product(self, product_id, business_entity_id=0, lista_precios=2):
+         self.calls.append((product_id, business_entity_id, lista_precios))
+@@ -115,6 +121,7 @@
+     def service(self, **kwargs):
+         return InternalIntegrationService(
+             catalog_service=kwargs.get('catalog', FakeCatalog()),
++            confirmation_catalog_service=kwargs.get('catalog', FakeCatalog()),
+             customer_repository=kwargs.get('customers', FakeCustomers()),
+             auth_repository=kwargs.get('auth', FakeAuth()),
+             order_repository=kwargs.get('orders', FakeOrders()),
+@@ -172,6 +179,7 @@
+     def build_service(self, orders=None, store=None):
+         return InternalIntegrationService(
+             catalog_service=FakeCatalog(),
++            confirmation_catalog_service=FakeCatalog(),
+             customer_repository=FakeCustomers(),
+             auth_repository=FakeAuth(),
+             order_repository=orders or FakeOrders(),
+--- a/tests/test_catalog_projection.py
++++ b/tests/test_catalog_projection.py
+@@ -88,11 +88,11 @@
+         self.assertEqual(factory.return_value.buscar_catalogo_proyeccion_paginado.call_args.kwargs['category5'], 'RES LOCAL')
+         self.assertEqual(projected['products'][0]['display_price'], 90)
+ 
+-    def test_internal_quotes_construct_live_erp_reader(self):
++    def test_internal_quotes_construct_projection_capable_reader(self):
+         from app.integration.service import InternalIntegrationService
+         with patch('app.integration.service.CatalogService') as factory:
+             InternalIntegrationService(idempotency_store=Mock())
+-            factory.assert_called_once_with(force_erp=True)
++            factory.assert_called_once_with()
+ 
+     def test_projection_setting_rejects_other_public_lists(self):
+         from app.config import Settings
+--- a/tests/test_product_taxes.py
++++ b/tests/test_product_taxes.py
+@@ -184,6 +184,7 @@
+         catalog=Mock()
+         catalog.get_product.return_value=dict(id=808,name='Agua mineral',unit='pza',
+             price=19.35,tax_type_id=5,clave_unidad='H87',clave_prod_serv='50202310')
++        catalog.get_products.return_value=[catalog.get_product.return_value]
+         service=InternalIntegrationService(catalog_service=catalog,idempotency_store=Mock())
+         quote=service.quote(QuoteRequest.model_validate(dict(items=[dict(product_id=808,quantity=3)],
+                                                             delivery=dict(method='pickup'))))
+--- /dev/null
++++ b/tests/test_internal_catalog_v2_batch.py
+@@ -0,0 +1,76 @@
++from types import SimpleNamespace
++from unittest.mock import Mock, patch
++import unittest
++
++from app.integration.service import InternalIntegrationService
++from app.schemas.integration import QuoteRequest, InternalOrderRequest
++from app.routers.internal_api import catalog as catalog_endpoint
++from tests.test_phase3_integration_contract import order_payload
++
++
++class InternalCatalogV2BatchTests(unittest.TestCase):
++    def service(self, products):
++        reader = Mock()
++        reader.get_products.return_value = products
++        service = InternalIntegrationService(catalog_service=reader, idempotency_store=Mock())
++        service._resolve_identity = Mock(return_value=({}, 0, 2, False))
++        return service, reader
++
++    def test_batch_deduplicates_ids_preserves_requested_lines_and_rejects_missing(self):
++        product = dict(id=101, name='Producto', unit='kg', price=100, tax_type_id=10)
++        service, reader = self.service([product])
++        request = QuoteRequest.model_validate(dict(items=[dict(product_id=101, quantity=1),
++            dict(product_id=102, quantity=1), dict(product_id=101, quantity=2)],
++            delivery=dict(method='pickup')))
++        quote = service.quote(request)
++        reader.get_products.assert_called_once_with([101, 102], business_entity_id=0, lista_precios=2)
++        reader.get_product.assert_not_called()
++        self.assertEqual([item.quantity for item in quote.items], [1, 2])
++        self.assertEqual(quote.total, 300)
++        self.assertEqual(len(quote.errors), 1)
++        self.assertIn('102', quote.errors[0])
++
++    def test_quote_sets_server_identity_before_private_read(self):
++        service, reader = self.service([])
++        profile = dict(id=4, business_entity_id=900, customer_type_id=7, link_status=1, is_active=True)
++        service._resolve_identity.return_value = (profile, 900, 7, True)
++        request = QuoteRequest.model_validate(dict(items=[dict(product_id=101, quantity=1)], delivery=dict(method='pickup')))
++        service.quote(request)
++        self.assertEqual(reader.mock_calls[0].args, (profile,))
++        reader.set_pricing_user.assert_called_once_with(profile)
++        reader.get_products.assert_called_once_with([101], business_entity_id=900, lista_precios=7)
++
++    def test_internal_catalog_sets_identity_on_same_reader(self):
++        profile = dict(id=4, business_entity_id=900, customer_type_id=7, link_status=1, is_active=True)
++        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=SimpleNamespace(internal_api_token='test'))))
++        with patch('app.routers.internal_api.InternalIntegrationService') as integration, patch('app.routers.internal_api.CatalogService') as factory:
++            integration.return_value._resolve_identity.return_value = (profile, 900, 7, True)
++            factory.return_value.get_catalog.return_value = {}
++            catalog_endpoint(request, user_client_id=4, category=None, q=None, x_internal_token='test')
++            factory.return_value.set_pricing_user.assert_called_once_with(profile)
++            self.assertEqual(factory.return_value.get_catalog.call_args.kwargs['business_entity_id'], 900)
++
++    def test_confirmation_uses_separate_live_erp_reader_and_one_batch(self):
++        preview = Mock()
++        live = Mock()
++        live.get_products.return_value = [dict(id=101, name='ERP', unit='kg', price=80, tax_type_id=10)]
++        service = InternalIntegrationService(catalog_service=preview, idempotency_store=Mock())
++        request = QuoteRequest.model_validate(dict(items=[dict(product_id=101, quantity=1)], delivery=dict(method='pickup')))
++        with patch('app.integration.service.CatalogService', return_value=live) as factory:
++            quote = service.quote(request, force_erp=True)
++            factory.assert_called_once_with(force_erp=True)
++        self.assertEqual(quote.total, 80)
++        preview.get_products.assert_not_called()
++        live.get_products.assert_called_once_with([101], business_entity_id=0, lista_precios=2)
++        live.get_product.assert_not_called()
++
++    def test_submit_always_requests_live_quote(self):
++        service, _ = self.service([])
++        service.quote = Mock(return_value=SimpleNamespace(errors=['Error de prueba'], total=0))
++        request = InternalOrderRequest.model_validate(order_payload())
++        service.submit_order(request)
++        service.quote.assert_called_once_with(request, force_erp=True)
++
++
++if __name__ == '__main__':
++    unittest.main()
+--- a/REGLAS_NEGOCIO_INTEGRACION.md
++++ b/REGLAS_NEGOCIO_INTEGRACION.md
+@@ -260,3 +260,31 @@
+  docs/IMPUESTOS_CATALOGO_IMPLEMENTACION.md. No modifica pedidos históricos ni los
+ procedimientos ERP de creación. Consumidores de cotización interna deben considerar
+ los campos añadidos de desglose; unit_price conserva su significado base.
++
++
++### Cotización interna por lote y contexto V2
++
++GET /internal/v1/catalog configura el perfil obtenido del servidor en la misma
++instancia de CatalogService que lee productos y precios. La cobertura privada
++publicada sigue siendo obligatoria; no se sustituye por la lista pública.
++
++POST /internal/v1/quotes utiliza el lector normal (proyección V2 si está habilitada
++y hay cobertura), con una llamada get_products por conjunto de IDs únicos. Se
++conservan orden y cantidades de las partidas solicitadas y se rechazan los IDs que
++no pertenecen al catálogo. Esto sustituye la lectura ERP individual anterior de
++cotización, sin cambiar el contrato HTTP ni el cálculo de impuestos.
++
++POST /internal/v1/orders revalida mediante quote(force_erp=True), con un lector ERP
++separado y una consulta en lote. El checkout web conserva CartService(force_erp=True).
++Los precios recibidos del navegador o del cliente de integración no son definitivos.
++
++
++### Estado de confirmación y bloqueo de reenvío
++
++El checkout muestra actividad visible durante la comprobación de sesión y el envío.
++Una vez enviado, el botón permanece bloqueado hasta la respuesta/navegación. No hay
++reintentos automáticos ni temporizadores que habiliten otro envío con resultado pendiente.
++Una validación de formulario o error de sesión antes del POST permite corregir y reintentar.
++El estado se restablece al recuperar la página desde la caché de navegación.
++La animación respeta prefers-reduced-motion y expone el estado mediante aria-live/aria-busy.
++Esto no sustituye la idempotencia y las validaciones existentes del servidor.
+--- a/app/templates/checkout.html
++++ b/app/templates/checkout.html
+@@ -500,6 +500,7 @@
+           <button type="button" class="btn btn-primary" id="checkoutNext" hidden>Continuar</button>
+           <button type="submit" class="btn btn-primary" id="checkoutConfirm">Confirmar pedido</button>
+         </div>
++        <p id="checkoutSubmissionStatus" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+       </form>
+     </div>
+ 
+@@ -511,6 +512,8 @@
+   </script>
+ </section>
+ 
++<link rel="stylesheet" href="/static/css/checkout-submit.css?v=20261215-confirmation">
++<script src="/static/js/checkout-submit.js?v=20261215-confirmation"></script>
+ <script src="/static/js/checkout-validation.js?v=20261213-feedback"></script>
+ <script src="/static/js/checkout-schedule.js?v=20261214-sunday-delivery-hours"></script>
+ <script src="/static/js/checkout-draft.js?v=20261214-invoice-manual-fields"></script>
+@@ -991,6 +994,8 @@
+   const progress = form;
+   const next = document.getElementById('checkoutNext');
+   const confirm = document.getElementById('checkoutConfirm');
++  const submissionState = createCheckoutSubmissionState(form, confirm, document.getElementById('checkoutSubmissionStatus'));
++  form.checkoutSubmissionState = submissionState;
+   const stepStatus = document.getElementById('checkoutStepStatus');
+   let currentStep = 0;
+   let submitting = false;
+@@ -1107,7 +1112,7 @@
+     if (invalid) { revealInvalid(invalid); return; }
+     showStep(Math.min(2, currentStep + 1));
+   });
+-  window.addEventListener('pageshow', function(){ submitting = false; confirm.disabled = removingItem || !getCartItems().length; });
++  window.addEventListener('pageshow', function(){ submitting = false; submissionState.reset(); confirm.disabled = removingItem || !getCartItems().length; });
+ 
+   form?.addEventListener('submit', function(event){
+     if (locationController && !locationController.validate()) { event.preventDefault(); stepStatus.textContent = locationController.isBusy() ? 'Espera a que termine la captura de ubicación o elige Dirección.' : 'Selecciona una ubicación de entrega o elige Dirección.'; return; }
+@@ -1132,8 +1137,8 @@
+     }
+     document.getElementById('checkoutValidationError').hidden = true;
+     submitting = true;
+-    confirm.disabled = true;
+-    stepStatus.textContent = 'Enviando pedido. Espera la confirmación.';
++    submissionState.start('sending');
++    stepStatus.textContent = 'Confirmando pedido. Espera la confirmación.';
+   });
+ 
+   locationController = createDeliveryLocationController(form);
+--- a/app/templates/base.html
++++ b/app/templates/base.html
+@@ -252,7 +252,7 @@
+   </div>
+ 
+   <script src="/static/js/app.js?v=20261215-home-categories"></script>
+-  <script src="/static/js/session-sync.js?v=20261212-notices"></script>
++  <script src="/static/js/session-sync.js?v=20261215-confirmation"></script>
+   <script src="/static/js/store-search.js?v=20261215-suggestions"></script>
+ </body>
+ </html>
+--- /dev/null
++++ b/app/static/js/checkout-submit.js
+@@ -0,0 +1,32 @@
++/* A pending confirmation has no automatic retry or timeout unlock. */
++function createCheckoutSubmissionState(form, button, status) {
++  let phase = 'idle';
++  const label = button.textContent;
++  return {
++    get phase() { return phase; },
++    start(next) {
++      if (phase === 'sending' || phase === next) return false;
++      phase = next;
++      form.setAttribute('aria-busy', 'true');
++      button.setAttribute('aria-busy', 'true');
++      button.disabled = true;
++      button.classList.add('checkout-confirm-busy');
++      button.textContent = next === 'session' ? 'Verificando sesión…' : 'Confirmando pedido…';
++      status.textContent = next === 'session'
++        ? 'Estamos preparando la confirmación. Espera un momento.'
++        : 'Estamos validando y registrando tu pedido. Espera la confirmación sin volver a enviarlo.';
++      status.hidden = false;
++      return true;
++    },
++    reset() {
++      phase = 'idle';
++      form.removeAttribute('aria-busy');
++      button.removeAttribute('aria-busy');
++      button.classList.remove('checkout-confirm-busy');
++      button.disabled = false;
++      button.textContent = label;
++      status.hidden = true;
++      status.textContent = '';
++    }
++  };
++}
+--- /dev/null
++++ b/app/static/css/checkout-submit.css
+@@ -0,0 +1,27 @@
++#checkoutConfirm.checkout-confirm-busy {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: .6rem;
++  opacity: 1;
++  cursor: wait;
++}
++#checkoutConfirm.checkout-confirm-busy::before {
++  content: "";
++  width: 1rem;
++  height: 1rem;
++  flex: 0 0 1rem;
++  border: 2px solid currentColor;
++  border-right-color: transparent;
++  border-radius: 50%;
++  animation: checkout-confirm-spin .8s linear infinite;
++}
++#checkoutSubmissionStatus {
++  margin: .75rem 0;
++  text-align: center;
++  overflow-wrap: anywhere;
++}
++@keyframes checkout-confirm-spin { to { transform: rotate(360deg); } }
++@media (prefers-reduced-motion: reduce) {
++  #checkoutConfirm.checkout-confirm-busy::before { animation: none; }
++}
+--- a/app/static/js/session-sync.js
++++ b/app/static/js/session-sync.js
+@@ -60,16 +60,24 @@
+   document.addEventListener('visibilitychange', () => { if (!document.hidden) void check(); });
+   form.addEventListener('submit', async event => {
+     if (resubmit) { resubmit = false; return; }
++    if (form.checkoutSubmissionState?.phase === 'sending') {
++      event.preventDefault(); event.stopImmediatePropagation(); return;
++    }
+     event.preventDefault();
+     event.stopImmediatePropagation();
+     if (submittingCheck) return;
+     submittingCheck = true;
++    form.checkoutSubmissionState?.start('session');
+     const submitter = event.submitter;
+     try { if (await check()) {
++      form.checkoutSubmissionState?.reset();
+       resubmit = true;
+       try { form.requestSubmit(submitter || undefined); }
+       finally { resubmit = false; }
+-    } } finally { submittingCheck = false; }
++    } } finally {
++      if (form.checkoutSubmissionState?.phase === 'session') form.checkoutSubmissionState.reset();
++      submittingCheck = false;
++    }
+   }, true);
+   void check();
+ }
+--- /dev/null
++++ b/tests/test_checkout_submit_js.py
+@@ -0,0 +1,51 @@
++"""Run the asynchronous UI boundary checks using Node or macOS JavaScriptCore."""
++import ctypes
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import unittest
++
++
++class CheckoutSubmissionJavaScriptTests(unittest.TestCase):
++    def test_confirmation_lock(self):
++        source = Path('app/static/js/checkout-submit.js').read_text(encoding='utf-8')
++        source += '\n' + Path('app/static/js/session-sync.js').read_text(encoding='utf-8')
++        source += '\n' + Path('tests/checkout_submit_harness.js').read_text(encoding='utf-8')
++        if shutil.which('node'):
++            result = subprocess.run(['node','-e',source+'\nrunCheckoutSubmitTests().then(console.log).catch(error=>{console.error(error);process.exitCode=1;});'], capture_output=True, text=True)
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertIn('ok', result.stdout)
++            return
++        if sys.platform != 'darwin':
++            self.skipTest('Requires Node or macOS JavaScriptCore')
++        api = ctypes.CDLL('/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore')
++        ptr = ctypes.c_void_p
++        api.JSGlobalContextCreate.restype = ptr
++        api.JSGlobalContextCreate.argtypes = [ptr]
++        api.JSStringCreateWithUTF8CString.restype = ptr
++        api.JSStringCreateWithUTF8CString.argtypes = [ctypes.c_char_p]
++        api.JSEvaluateScript.restype = ptr
++        api.JSEvaluateScript.argtypes = [ptr,ptr,ptr,ptr,ctypes.c_int,ctypes.POINTER(ptr)]
++        api.JSValueToStringCopy.restype = ptr
++        api.JSValueToStringCopy.argtypes = [ptr,ptr,ctypes.POINTER(ptr)]
++        api.JSStringGetUTF8CString.argtypes = [ptr,ptr,ctypes.c_size_t]
++        api.JSStringRelease.argtypes = [ptr]
++        api.JSGlobalContextRelease.argtypes = [ptr]
++        context = api.JSGlobalContextCreate(None)
++        def evaluate(code):
++            exception = ptr()
++            script = api.JSStringCreateWithUTF8CString(code.encode())
++            value = api.JSEvaluateScript(context,script,None,None,1,ctypes.byref(exception))
++            api.JSStringRelease(script)
++            string = api.JSValueToStringCopy(context,exception.value or value,None)
++            buffer = ctypes.create_string_buffer(4096)
++            api.JSStringGetUTF8CString(string,buffer,len(buffer))
++            api.JSStringRelease(string)
++            self.assertFalse(exception.value, buffer.value.decode())
++            return buffer.value.decode()
++        try:
++            evaluate(source+'\nrunCheckoutSubmitTests().then(value=>globalThis.testResult=value).catch(error=>globalThis.testResult=String(error));')
++            self.assertEqual(evaluate('globalThis.testResult'), 'ok')
++        finally:
++            api.JSGlobalContextRelease(context)
+--- /dev/null
++++ b/tests/checkout_submit_harness.js
+@@ -0,0 +1,44 @@
++async function runCheckoutSubmitTests() {
++  function assert(value, message) { if (!value) throw new Error(message); }
++  function element(text = '') {
++    const attrs = {}; const classes = new Set();
++    return {textContent:text, hidden:true, disabled:false,
++      setAttribute:(k,v)=>{attrs[k]=v;}, removeAttribute:k=>{delete attrs[k];},
++      classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)}, attrs};
++  }
++  const form = element(), button = element('Confirmar pedido'), status = element(), notice = element();
++  const state = createCheckoutSubmissionState(form, button, status);
++  form.checkoutSubmissionState = state;
++  assert(state.start('sending'), 'first confirmation starts');
++  assert(button.disabled && !status.hidden && button.textContent.includes('Confirmando'), 'visible busy state');
++  assert(form.attrs['aria-busy'] === 'true', 'accessible busy form');
++  assert(!state.start('sending'), 'second confirmation blocked');
++  state.reset(); assert(!button.disabled && status.hidden && button.textContent === 'Confirmar pedido', 'restore after navigation');
++  let handler, posted = 0, calls = 0, offline = false, invalid = false;
++  form.addEventListener = (name, fn) => { if (name === 'submit') handler = fn; };
++  form.requestSubmit = () => { if (!invalid) { state.start('sending'); posted++; } };
++  globalThis.document = {body:{dataset:{authIdentity:'guest'}}, hidden:false,
++    getElementById:id=>id==='checkoutForm'?form:notice, addEventListener(){}, dispatchEvent(){}};
++  globalThis.window = {addEventListener(){}, location:{reload(){}}};
++  globalThis.localStorage = {setItem(){}};
++  globalThis.BroadcastChannel = class {postMessage(){} close(){}};
++  globalThis.AbortController = class {signal={};abort(){}};
++  globalThis.setTimeout=()=>1; globalThis.clearTimeout=()=>{};
++  globalThis.fetch = async () => {calls++; if (offline) throw new Error('offline'); return {ok:true,status:200,json:async()=>({identity:'guest'})};};
++  const settle = async () => { for(let i=0;i<12;i++) await Promise.resolve(); };
++  const submit = () => handler({preventDefault(){},stopImmediatePropagation(){},submitter:button});
++  initCheckoutSessionSync(); await settle();
++  const first = submit();
++  assert(button.disabled && state.phase === 'session', 'busy while session check is pending');
++  await Promise.all([first, submit()]);
++  assert(posted === 1 && state.phase === 'sending', 'one POST for double click');
++  const previousCalls = calls; await submit();
++  assert(posted === 1 && calls === previousCalls, 'no extra session/ERP attempt while waiting for response');
++  state.reset(); offline = true; await submit();
++  assert(!button.disabled && state.phase === 'idle' && posted === 1, 'session error unlocks without sending');
++  assert(notice.textContent.includes('sesión'), 'session failure remains readable');
++  offline = false; invalid = true; await submit();
++  assert(!button.disabled && state.phase === 'idle' && posted === 1, 'invalid form is not left locked');
++  invalid = false; await submit(); assert(posted === 2, 'explicit retry after correction works');
++  return 'ok';
++}

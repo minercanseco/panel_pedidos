@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import unittest
 
 from herramientas.herramientas_panel.asociacion_web import (
-    AsociacionWeb, DatosTransaccion, coincide_identidad, transaccion,
+    AsociacionWeb, DatosTransaccion, coincide_identidad, transaccion, resumir_comentario_web,
 )
 
 
@@ -61,6 +61,8 @@ class BaseSimulada:
             self.pedido['BusinessEntityID'] = params[0]
             if 'AddressDetailID=?' in sql:
                 self.pedido['AddressDetailID'] = params[1]
+        if 'SET CommentsOrder=?' in sql:
+            self.pedido['CommentsOrder'] = params[0]
         if 'UPDATE dbo.engUserClient' in sql:
             self.cuenta['BusinessEntityID'] = params[0]
             self.cuenta['LinkStatus'] = 1
@@ -249,6 +251,58 @@ class ReglasAsociacionTests(unittest.TestCase):
         self.assertEqual(db.pedido['BusinessEntityID'], 900)
         self.assertEqual(db.cuenta['LinkStatus'], 0)
         self.assertTrue(any('"cliente_anterior": 88' in str(params) for _, params in db.commands))
+
+    def test_asociacion_resume_notas_y_registra_ambos_comentarios(self):
+        db = BaseSimulada()
+        original = ('[PEDIDO TIENDA WEB] | Cliente web: MARISA ALEMÁN MACIAS | Teléfono: 9811570269 '
+                    '| Entrega: delivery | Programado: 2026-12-17T11:00 | Pago: Tarjeta de crédito '
+                    '| Dirección indicada: Calle Circuito Metropolitano, La Ermita, 24020 '
+                    '| Ubicación provisional (gps): 19.858907, -90.518567 '
+                    '| https://maps.google.com/?q=19.858907,-90.518567 '
+                    '| Notas: Lo voy a firmar, porfavor traerlo como a la 1 pm .')
+        db.pedido['CommentsOrder'] = original
+        self.ejecutar(db, cliente_id=900)
+        nuevo = '[PEDIDO TIENDA WEB] Lo voy a firmar, porfavor traerlo como a la 1 pm .'
+        self.assertEqual(db.pedido['CommentsOrder'], nuevo)
+        actualizaciones = [(sql, params) for sql, params in db.commands if 'SET CommentsOrder=?' in sql]
+        self.assertEqual(len(actualizaciones), 1)
+        sql, params = actualizaciones[0]
+        import json
+        detalle = json.loads(params[3])
+        self.assertEqual(detalle['comentario_anterior'], original)
+        self.assertEqual(detalle['comentario_nuevo'], nuevo)
+        self.assertEqual(detalle['usuario'], 5)
+        self.assertIn('VALUES (?, 30,', sql)
+
+    def test_resumen_conserva_notas_con_separadores_y_sin_bloque_fiscal(self):
+        original = ('[PEDIDO TIENDA WEB] | Cliente web: Miner | Notas: A | B\nOtra nota '
+                    '| [FACTURACION WEB] RFC: AAA010101AAA; Correo fiscal: ejemplo@example.com')
+        self.assertEqual(resumir_comentario_web(original), '[PEDIDO TIENDA WEB] A | B\nOtra nota')
+        self.assertEqual(resumir_comentario_web('[PEDIDO TIENDA WEB] | Cliente web: Miner | Pago: Efectivo'),
+                         '[PEDIDO TIENDA WEB]')
+
+    def test_comentario_manual_o_ya_limpio_no_se_modifica(self):
+        for comentario in (None, '', 'Entregar a las 13:00', '[PEDIDO TIENDA WEB] Ya asociado'):
+            self.assertEqual(resumir_comentario_web(comentario), comentario)
+        db = BaseSimulada()
+        db.pedido['CommentsOrder'] = '[PEDIDO TIENDA WEB] Ya asociado'
+        self.ejecutar(db, cliente_id=900)
+        self.assertFalse(any('SET CommentsOrder=?' in sql for sql, _ in db.commands))
+
+    def test_fallo_bitacora_comentario_revierte_asociacion_y_comentario(self):
+        db = BaseSimulada()
+        original = '[PEDIDO TIENDA WEB] | Cliente web: Miner | Notas: Entregar a las 13:00'
+        db.pedido['CommentsOrder'] = original
+        command = db.command
+        def fallar(sql, params=()):
+            command(sql, params)
+            if 'SET CommentsOrder=?' in sql:
+                raise RuntimeError('Error al registrar comentario')
+        db.command = fallar
+        with self.assertRaisesRegex(RuntimeError, 'registrar comentario'):
+            self.ejecutar(db, cliente_id=900)
+        self.assertEqual(db.pedido['CommentsOrder'], original)
+        self.assertEqual(db.pedido['BusinessEntityID'], 10276)
 
     def test_rfc_generico_no_es_correlacion_y_telefono_internacional_si(self):
         self.assertFalse(coincide_identidad({'RFC': 'XAXX010101000'}, {'OfficialNumber': 'XAXX010101000'}, []))

@@ -16,6 +16,21 @@ def normalizar(valor):
     return ' '.join(''.join(c for c in texto if not unicodedata.combining(c)).split())
 
 
+def resumir_comentario_web(comentario):
+    """Retira la cabecera técnica generada por la tienda y conserva las notas."""
+    if not isinstance(comentario, str):
+        return comentario
+    marca = '[PEDIDO TIENDA WEB]'
+    texto = comentario.strip()
+    if not re.match(r'^\[PEDIDO TIENDA WEB\]\s*\|\s*Cliente web:', texto):
+        return comentario
+    notas = re.search(r'\|\s*Notas:\s*', texto)
+    contenido = texto[notas.end():] if notas else ''
+    # El writer de la tienda agrega el bloque fiscal después de las notas.
+    contenido = re.split(r'\s+\|\s+\[FACTURACION WEB\]\s+RFC:', contenido, maxsplit=1)[0].strip()
+    return marca + (' ' + contenido if contenido else '')
+
+
 def coincide_identidad(origen, cliente, canales):
     nombres = {normalizar(origen.get(k)) for k in ('FullName', 'FiscalName')}
     nombres.discard('')
@@ -211,7 +226,26 @@ class AsociacionWeb:
                     (OrderDocumentID, ChangeTypeID, ChangeType, ChangeDetails, CreatedBy, CreatedOn)
                 VALUES (?, 54, 'ASOCIACIÓN DE PEDIDO WEB', ?, ?, GETDATE());
             ''', (order_id, detalle, self.user_id))
+            self._actualizar_comentario(db, pedido, usuario)
             return {'cliente_id': cliente_id, 'tipo': tipo, 'invitado': invitado}
+
+    def _actualizar_comentario(self, db, pedido, usuario):
+        anterior = pedido.get('CommentsOrder')
+        nuevo = resumir_comentario_web(anterior)
+        if nuevo == anterior:
+            return
+        detalle = json.dumps({
+            'accion': 'Limpieza de comentario al asociar pedido web',
+            'comentario_anterior': anterior, 'comentario_nuevo': nuevo,
+            'usuario': self.user_id, 'nombre_usuario': usuario['UserName'],
+        }, ensure_ascii=False)
+        db.command("""
+            UPDATE dbo.docDocumentOrderCayal SET CommentsOrder=? WHERE OrderDocumentID=?;
+            IF @@ROWCOUNT <> 1 THROW 51002, 'No se pudo actualizar el comentario del pedido.', 1;
+            INSERT INTO dbo.CayalOrdersChangeLog
+                (OrderDocumentID, ChangeTypeID, ChangeType, ChangeDetails, CreatedBy, CreatedOn)
+            VALUES (?, 30, 'Comentario modificado al asociar pedido web', ?, ?, GETDATE());
+        """, (nuevo, pedido['OrderDocumentID'], pedido['OrderDocumentID'], detalle, self.user_id))
 
     @staticmethod
     def _origen(db, pedido):

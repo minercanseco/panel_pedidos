@@ -67,7 +67,6 @@ class EditarCaracteristicasPedido:
 
     def _actualizar_mapa_direccion(self, event=None):
         self._mapa_direccion.actualizar({})
-        self._boton_ver_mapa.configure(state='disabled')
         address_id, _ = self._direccion_y_entrega_seleccionadas()
         if not address_id or not self._business_entity_id:
             return
@@ -81,10 +80,7 @@ class EditarCaracteristicasPedido:
             )
         """, (address_id, self._business_entity_id))
         self._mapa_direccion.actualizar(filas[0] if filas else {})
-        disponible = self._mapa_direccion.coordenadas is not None
-        self._boton_ver_mapa.configure(state='normal' if disponible else 'disabled')
-        if not self._mostrar_mapa.get():
-            self._mapa_direccion.frame.grid_remove()
+
 
     def _direccion_y_entrega_seleccionadas(self):
         direccion = self._ventanas.obtener_input_componente('cbx_direccion')
@@ -185,26 +181,28 @@ class EditarCaracteristicasPedido:
         ]
 
     def _cargar_componentes_forma(self):
-        # Sólo el contenido se desplaza; las acciones permanecen en el master.
-        self._master.rowconfigure(0, weight=1)
-        self._master.columnconfigure(0, weight=1)
-        self._visor = tk.Canvas(self._master, highlightthickness=0, width=700, height=580)
-        self._visor.grid(row=0, column=0, sticky=tk.NSEW)
-        barra = ttk.Scrollbar(self._master, orient='vertical', command=self._visor.yview)
-        barra.grid(row=0, column=1, sticky=tk.NS)
-        self._visor.configure(yscrollcommand=barra.set)
-        contenido = ttk.Frame(self._visor)
-        self._contenido_id = self._visor.create_window(0, 0, window=contenido, anchor='nw')
-        self._ventanas.componentes_forma['frame_contenido'] = contenido
-        contenido.bind('<Configure>', lambda event: self._visor.configure(scrollregion=self._visor.bbox('all')))
-        self._visor.bind('<Configure>', lambda event: self._visor.itemconfigure(self._contenido_id, width=event.width))
-        self._master.bind('<MouseWheel>', self._desplazar_contenido, add='+')
-        self._master.bind('<Button-4>', self._desplazar_contenido, add='+')
-        self._master.bind('<Button-5>', self._desplazar_contenido, add='+')
-        self._master.bind('<FocusIn>', self._mostrar_control_enfocado, add='+')
+        self._diseno_compacto = self._area_pantalla()[2] <= 1600
+        if self._diseno_compacto:
+            # Sólo el contenido se desplaza; las acciones permanecen en el master.
+            self._master.rowconfigure(0, weight=1)
+            self._master.columnconfigure(0, weight=1)
+            self._visor = tk.Canvas(self._master, highlightthickness=0, width=700, height=580)
+            self._visor.grid(row=0, column=0, sticky=tk.NSEW)
+            barra = ttk.Scrollbar(self._master, orient='vertical', command=self._visor.yview)
+            barra.grid(row=0, column=1, sticky=tk.NS)
+            self._visor.configure(yscrollcommand=barra.set)
+            contenido = ttk.Frame(self._visor)
+            self._contenido_id = self._visor.create_window(0, 0, window=contenido, anchor='nw')
+            self._ventanas.componentes_forma['frame_contenido'] = contenido
+            contenido.bind('<Configure>', lambda event: self._visor.configure(scrollregion=self._visor.bbox('all')))
+            self._visor.bind('<Configure>', lambda event: self._visor.itemconfigure(self._contenido_id, width=event.width))
+            self._master.bind('<MouseWheel>', self._desplazar_contenido, add='+')
+            self._master.bind('<Button-4>', self._desplazar_contenido, add='+')
+            self._master.bind('<Button-5>', self._desplazar_contenido, add='+')
+            self._master.bind('<FocusIn>', self._mostrar_control_enfocado, add='+')
         frames = {
             'frame_principal': (
-                'frame_contenido',
+                'frame_contenido' if self._diseno_compacto else 'master',
                 None,
                 {'row': 0, 'column': 0, 'sticky': tk.NSEW},
             ),
@@ -231,12 +229,12 @@ class EditarCaracteristicasPedido:
                 },
             ),
             'frame_botones': (
-                'master',
+                'master' if self._diseno_compacto else 'frame_principal',
                 None,
                 {
-                    'row': 1,
+                    'row': 1 if self._diseno_compacto else 3,
                     'column': 0,
-                    'columnspan': 2,
+                    'columnspan': 2 if self._diseno_compacto else 1,
                     'pady': 5,
                     'padx': 0,
                     'sticky': tk.W,
@@ -245,21 +243,15 @@ class EditarCaracteristicasPedido:
         }
         self._ventanas.crear_frames(frames)
         self._mapa_direccion = MapaDireccion(
-            self._ventanas.componentes_forma['frame_principal'], ajustar_ventana=False
+            self._ventanas.componentes_forma['frame_principal'], ajustar_ventana=not self._diseno_compacto
         )
         self._mapa_direccion.frame.grid_configure(
             row=2, column=0, columnspan=1, padx=2, pady=2, sticky=tk.EW,
         )
         self._mapa_direccion.frame.grid_remove()
-        principal = self._ventanas.componentes_forma['frame_principal']
-        contenido.columnconfigure(0, weight=1)
-        principal.columnconfigure(0, weight=1)
-        self._mostrar_mapa = tk.BooleanVar(value=False)
-        self._boton_ver_mapa = ttk.Checkbutton(
-            principal, text='Mostrar ubicación', variable=self._mostrar_mapa,
-            command=self._alternar_mapa,
-        )
-        self._boton_ver_mapa.grid(row=3, column=0, sticky=tk.W, padx=8, pady=4)
+        if self._diseno_compacto:
+            contenido.columnconfigure(0, weight=1)
+            self._ventanas.componentes_forma['frame_principal'].columnconfigure(0, weight=1)
 
         componentes = {
             'cbx_tipo': ('frame_componentes', None, 'Tipo:', None),
@@ -281,23 +273,26 @@ class EditarCaracteristicasPedido:
             ),
         }
         self._ventanas.crear_componentes(componentes)
-        campos = list(componentes)[:10]
-        frame_campos = self._ventanas.componentes_forma['frame_componentes']
-        for indice, nombre in enumerate(campos):
-            control = self._ventanas.componentes_forma[nombre]
-            etiqueta = frame_campos.grid_slaves(row=indice, column=0)[0]
-            fila, columna = divmod(indice, 2)
-            etiqueta.grid_configure(row=fila, column=columna * 2)
-            control.grid_configure(row=fila, column=columna * 2 + 1, sticky=tk.EW)
-        etiqueta_comentario = frame_campos.grid_slaves(row=10, column=0)[0]
-        etiqueta_comentario.grid_configure(row=5, column=0)
-        self._ventanas.componentes_forma['txt_comentario'].grid_configure(
-            row=5, column=1, columnspan=3, sticky=tk.EW,
-        )
-        frame_campos.grid_configure(sticky=tk.EW)
-        frame_campos.columnconfigure(1, weight=1)
-        frame_campos.columnconfigure(3, weight=1)
-        self._ventanas.ajustar_ancho_componente('txt_comentario', 40)
+        if self._diseno_compacto:
+            campos = list(componentes)[:10]
+            frame_campos = self._ventanas.componentes_forma['frame_componentes']
+            for indice, nombre in enumerate(campos):
+                control = self._ventanas.componentes_forma[nombre]
+                etiqueta = frame_campos.grid_slaves(row=indice, column=0)[0]
+                fila, columna = divmod(indice, 2)
+                etiqueta.grid_configure(row=fila, column=columna * 2)
+                control.grid_configure(row=fila, column=columna * 2 + 1, sticky=tk.EW)
+            etiqueta_comentario = frame_campos.grid_slaves(row=10, column=0)[0]
+            etiqueta_comentario.grid_configure(row=5, column=0)
+            self._ventanas.componentes_forma['txt_comentario'].grid_configure(
+                row=5, column=1, columnspan=3, sticky=tk.EW,
+            )
+            frame_campos.grid_configure(sticky=tk.EW)
+            frame_campos.columnconfigure(1, weight=1)
+            frame_campos.columnconfigure(3, weight=1)
+            self._ventanas.ajustar_ancho_componente('txt_comentario', 40)
+        else:
+            self._ventanas.ajustar_ancho_componente('txt_comentario', 63)
         herramientas = [
             {'nombre_icono': 'Save32.ico', 'etiqueta': 'Guardar', 'nombre': 'btn_guardar', 'comando': self._guardar_parametros_pedido},
             {'nombre_icono': 'Cancel32.ico', 'etiqueta': 'Cerrar', 'nombre': 'btn_cancelar', 'comando': self._master.destroy},
@@ -311,12 +306,6 @@ class EditarCaracteristicasPedido:
         if self._ubicacion_original.get('ProvisionalMapsUrl') or self._ubicacion_original.get('ProvisionalLatitude') is not None:
             self._ventanas.componentes_forma['btn_mapa'].configure(bootstyle='primary')
 
-
-    def _alternar_mapa(self):
-        if self._mostrar_mapa.get() and self._mapa_direccion.coordenadas:
-            self._mapa_direccion.frame.grid()
-        else:
-            self._mapa_direccion.frame.grid_remove()
 
     def _desplazar_contenido(self, event):
         # No interceptar la rueda de combos, comentarios o tabla.
@@ -346,11 +335,7 @@ class EditarCaracteristicasPedido:
         elif y + control.winfo_height() > abajo:
             self._visor.yview_moveto((y + control.winfo_height() + 8 - self._visor.winfo_height()) / alto)
 
-    def _ajustar_editor_a_pantalla(self):
-        self._master.update_idletasks()
-        contenido = self._ventanas.componentes_forma['frame_contenido']
-        self._visor.configure(width=max(700, contenido.winfo_reqwidth()))
-        self._master.update_idletasks()
+    def _area_pantalla(self):
         izquierda, arriba = 0, 0
         ancho = self._master.winfo_screenwidth()
         alto = self._master.winfo_screenheight()
@@ -374,6 +359,16 @@ class EditarCaracteristicasPedido:
                 izquierda, arriba = info.rcWork.left, info.rcWork.top
                 ancho = info.rcWork.right - izquierda
                 alto = info.rcWork.bottom - arriba
+        return izquierda, arriba, ancho, alto
+
+    def _ajustar_editor_a_pantalla(self):
+        if not self._diseno_compacto:
+            return
+        self._master.update_idletasks()
+        contenido = self._ventanas.componentes_forma['frame_contenido']
+        self._visor.configure(width=max(700, contenido.winfo_reqwidth()))
+        self._master.update_idletasks()
+        izquierda, arriba, ancho, alto = self._area_pantalla()
         ancho_ventana = min(self._master.winfo_reqwidth(), ancho - 32)
         alto_ventana = min(self._master.winfo_reqheight(), alto - 80)
         x = izquierda + (ancho - ancho_ventana) // 2

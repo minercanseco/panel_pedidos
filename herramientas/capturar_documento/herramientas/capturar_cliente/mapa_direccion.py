@@ -7,7 +7,8 @@ from .minimapa_entregas import MinimapaEntregas, coordenadas_validas
 
 
 class MapaDireccion:
-    def __init__(self, parent):
+    def __init__(self, parent, ajustar_ventana=True):
+        self._redimensionar_ventana = ajustar_ventana
         self.frame = ttk.LabelFrame(parent, text='Ubicación de la dirección')
         self.frame.grid(row=41, column=0, columnspan=2, padx=5, pady=5, sticky='ew')
         self.frame.grid_remove()
@@ -33,7 +34,8 @@ class MapaDireccion:
                 self._mostrar()
         # El popup puede conservar el tamaño calculado antes de mostrar el mapa.
         # Esperar a que grid propague el nuevo tamaño antes de ajustarlo.
-        self.frame.after_idle(self._ajustar_ventana)
+        if getattr(self, '_redimensionar_ventana', True):
+            self.frame.after_idle(self._ajustar_ventana)
 
     def _ajustar_ventana(self):
         if not self.frame.winfo_exists():

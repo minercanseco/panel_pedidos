@@ -176,7 +176,11 @@ class Vales:
             self.error(error)
             self._estado(True)
         else:
-            messagebox.showinfo('Vales', f'Salida {folio} generada y vale registrado.', parent=self.master)
+            mensaje = f'Salida {folio} generada y vale registrado.'
+            if self.modelo.productos_sin_costo:
+                productos = ', '.join(map(str, self.modelo.productos_sin_costo))
+                mensaje += f'\nSin último costo registrado; se usó costo 0 en los productos (ID): {productos}.'
+            messagebox.showinfo('Vales', mensaje, parent=self.master)
             self.partidas = []
             self.master.destroy()
         finally:

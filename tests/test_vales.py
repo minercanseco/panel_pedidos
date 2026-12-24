@@ -45,12 +45,17 @@ class Datos:
         self.duplicado = 0
         self.faltantes = 0
         self.precio = Decimal(100)
+        self.ultimo_costo = Decimal(40)
+        self.consultas_costo = []
         self.comandos = []
         self.items = []
         self.fallo = False
         self.productos_factura = {20}
         self.precios_confirmados = 1
     def fetchall(self, sql, params=()):
+        if 'zvwBitacoraUltimosCostos' in sql:
+            self.consultas_costo.append((sql, params))
+            return [] if self.ultimo_costo is None else [dict(CostPrice=self.ultimo_costo, DocumentItemID=900)]
         if 'zvwBuscarInfoCliente' in sql:
             return [dict(BusinessEntityID=50, CustomerTypeID=4)]
         return [self.actual] if self.actual else []
@@ -93,6 +98,31 @@ class ValesTest(unittest.TestCase):
         self.assertIs(modelo.bd, self.datos)
     def guardar(self, **cambios):
         return self.modelo.guardar(factura(), '139', [partida(**cambios)])
+    def test_salida_toma_ultimo_costo_y_conserva_precio_cliente(self):
+        self.datos.ultimo_costo = Decimal('72.123456')
+        self.guardar(CostPrice=Decimal(15))
+        self.assertEqual(self.datos.items[0][5:7], (Decimal('72.123456'), Decimal('72.123456')))
+        sql, params = self.datos.consultas_costo[0]
+        self.assertIn('TOP (1)', sql)
+        self.assertIn('ORDER BY DocumentItemID DESC', sql)
+        self.assertEqual(params, (20,))
+        self.assertEqual(self.modelo.productos_sin_costo, [])
+        params = next(p for sql, p in self.datos.comandos if 'UPDATE dbo.docDocumentItem SET UnitPrice' in sql)
+        self.assertEqual(params[0], Decimal(100))
+
+    def test_sin_ultimo_costo_usa_cero_y_prepara_aviso(self):
+        self.datos.ultimo_costo = None
+        self.guardar()
+        self.assertEqual(self.datos.items[0][5:7], (Decimal(0), Decimal(0)))
+        self.assertEqual(self.modelo.productos_sin_costo, [20])
+
+    def test_ultimo_costo_negativo_no_crea_salida(self):
+        self.datos.ultimo_costo = Decimal(-1)
+        with patch.object(self.datos, 'crear_documento') as crear:
+            with self.assertRaisesRegex(ValueError, 'último costo'):
+                self.guardar()
+        crear.assert_not_called()
+
     def test_manual_conserva_cantidad_y_precio_cliente(self):
         p = self.modelo.capturar_manual(20, '2.5', factura())
         self.assertEqual(p['cantidad'], Decimal('2.5'))

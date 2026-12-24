@@ -600,17 +600,31 @@ class LlamarInstanciaCapturaPedido:
             # conserva el renglon como baja logica para historial y bitacora.
             if estado_modificacion == 3:
                 if document_item_id:
-                    self._base_de_datos.command(
-                        """
-                        UPDATE docDocumentItemOrderCayal
-                           SET DeletedOn = COALESCE(DeletedOn, GETDATE()),
-                               DeletedBy = ?,
-                               ItemProductionStatusModified = 3
-                         WHERE DocumentID = ?
-                           AND DocumentItemID = ?
-                        """,
-                        (self._user_id, document_id, document_item_id),
-                    )
+                    clave = (int(document_id), document_item_id)
+                    if not hasattr(self, '_bajas_aplicadas_captura'):
+                        self._bajas_aplicadas_captura = set()
+                    if clave not in self._bajas_aplicadas_captura:
+                        # La transición se decide en SQL: otra captura o un
+                        # reintento no debe volver a registrar la misma baja.
+                        bajas = self._base_de_datos.fetchall(
+                            """
+                            SET NOCOUNT ON;
+                            DECLARE @Bajas TABLE (DocumentItemID INT);
+                            UPDATE docDocumentItemOrderCayal
+                               SET DeletedOn = GETDATE(),
+                                   DeletedBy = ?,
+                                   ItemProductionStatusModified = 3
+                            OUTPUT inserted.DocumentItemID INTO @Bajas
+                             WHERE DocumentID = ?
+                               AND DocumentItemID = ?
+                               AND DeletedOn IS NULL
+                               AND ISNULL(ItemProductionStatusModified, 0) <> 3;
+                            SELECT DocumentItemID FROM @Bajas;
+                            """,
+                            (self._user_id, document_id, document_item_id),
+                        )
+                        if bajas:
+                            self._bajas_aplicadas_captura.add(clave)
                 continue
 
             product_id = int(copia.get('ProductID', 0) or 0)
@@ -657,6 +671,27 @@ class LlamarInstanciaCapturaPedido:
         )
         return int(estado or 0)
 
+    def _clave_eliminacion_captura(self, document_id, partida):
+        document_item_id = int(partida.get('DocumentItemID', 0) or 0)
+        if not document_item_id and partida.get('uuid'):
+            document_item_id = next((
+                int(item.get('DocumentItemID', 0) or 0)
+                for item in self._documento.items
+                if str(item.get('uuid')) == str(partida['uuid'])
+            ), 0)
+        return (int(document_id), document_item_id)
+
+    def _registrar_baja_en_etapa(self, clave, etapa):
+        if not hasattr(self, '_etapas_bajas_captura'):
+            self._etapas_bajas_captura = set()
+        self._etapas_bajas_captura.add((clave, etapa))
+
+    def _baja_pendiente_en_etapa(self, clave, etapa):
+        return (
+            clave in getattr(self, '_bajas_aplicadas_captura', set())
+            and (clave, etapa) not in getattr(self, '_etapas_bajas_captura', set())
+        )
+
     def _guardar_respaldos_partidas(self, document_id):
         # En estado abierto las modificaciones se guardan directamente en la
         # tabla principal. El procedimiento Extra repite esta validacion, pero
@@ -689,6 +724,11 @@ class LlamarInstanciaCapturaPedido:
                     0,
                 )
 
+            clave_baja = self._clave_eliminacion_captura(document_id, partida)
+            if estado_modificacion == 3 and not self._baja_pendiente_en_etapa(
+                    clave_baja, 'respaldo'):
+                continue
+
             parametros = (
                 document_id,
                 int(partida.get('ProductID', 0) or 0),
@@ -708,6 +748,8 @@ class LlamarInstanciaCapturaPedido:
             self._base_de_datos.respaldar_partida_pedido_cayal(
                 parametros
             )
+            if estado_modificacion == 3:
+                self._registrar_baja_en_etapa(clave_baja, 'respaldo')
 
     def _guardar_bitacora_partidas(self, document_id):
         items_extra = getattr(self._documento, 'items_extra', []) or []
@@ -732,6 +774,11 @@ class LlamarInstanciaCapturaPedido:
                     partida.get('uuid'), 0
                 )
 
+            clave_baja = self._clave_eliminacion_captura(document_id, partida)
+            if estado == 3 and not self._baja_pendiente_en_etapa(
+                    clave_baja, 'bitacora'):
+                continue
+
             change_type_id, accion = acciones[estado]
             comentario = partida.get('Comments', '') if estado == 2 else (
                 f"{accion} {partida.get('ProductName', '')} - "
@@ -743,6 +790,8 @@ class LlamarInstanciaCapturaPedido:
                 user_id=self._user_id,
                 comments=comentario,
             )
+            if estado == 3:
+                self._registrar_baja_en_etapa(clave_baja, 'bitacora')
 
     def _marcar_modificaciones_en_proceso(self, document_id):
         """Marca el pedido si sus partidas cambiaron durante producción."""

@@ -297,16 +297,24 @@ class ModeloCaptura:
             # En estado abierto la tabla principal es la fuente completa y no
             # debe mezclarse con respaldos ni partidas finalizadas.
             if int(getattr(self.documento, 'status_id', 0) or 0) == 1:
-                return self.base_de_datos.fetchall(
+                partidas = self.base_de_datos.fetchall(
                     'SELECT * FROM '
                     '[dbo].[zvwBuscarPartidasPedidoCayal-DocumentID](?)',
                     (document_id,),
                 )
-            return self.base_de_datos.buscar_partidas_pedidos_produccion_cayal(
-                document_id,
-                partidas_producidas=True,
-                partidas_eliminadas=True,
-            )
+            else:
+                partidas = self.base_de_datos.buscar_partidas_pedidos_produccion_cayal(
+                    document_id,
+                    partidas_producidas=True,
+                    partidas_eliminadas=False,
+                )
+            # La captura solo admite partidas vigentes, incluso si la consulta
+            # devuelve bajas de la tabla principal o de los respaldos.
+            return [
+                partida for partida in partidas
+                if partida.get('DeletedOn') is None
+                and int(partida.get('ItemProductionStatusModified', 0) or 0) != 3
+            ]
 
         if module_id == self.MODULO_COMPRAS:
             return self.base_de_datos.buscar_partidas_documento_compras(document_id)

@@ -46,6 +46,7 @@ class ModeloVales:
     def __init__(self, parametros, base_de_datos=None, utilerias=None):
         from cayal.util import Utilerias
         self.parametros = parametros
+        self.productos_sin_costo = []
         self.bd = base_de_datos if base_de_datos is not None else ComandosBaseDatos()
         self.utilerias = utilerias or Utilerias()
 
@@ -89,8 +90,6 @@ class ModeloVales:
         # Las salidas requieren un producto físico; no se consume una receta virtual.
         if int(producto.get('ProductTypeID', 0)) != 1:
             raise ValueError('Capture los productos físicos del paquete por su código de barras.')
-        if decimal(producto.get('CostPrice')) < 0:
-            raise ValueError('El costo del producto no es válido.')
         return producto
 
     def validar_producto_factura(self, factura, product_id):
@@ -173,7 +172,21 @@ class ModeloVales:
             )
         return clave
 
+    def ultimo_costo(self, product_id):
+        registros = self.bd.fetchall("""
+            SELECT TOP (1) costo AS CostPrice, DocumentItemID
+            FROM dbo.zvwBitacoraUltimosCostos
+            WHERE ProductID = ?
+            ORDER BY DocumentItemID DESC
+        """, (product_id,))
+        sin_costo = not registros or registros[0]['CostPrice'] is None
+        costo = decimal(0 if sin_costo else registros[0]['CostPrice'])
+        if costo < 0:
+            raise ValueError(f'El último costo del producto {product_id} no es válido.')
+        return costo, sin_costo
+
     def guardar(self, factura, clave, partidas):
+        self.productos_sin_costo = []
         clave = self.validar_clave(clave)
         if not partidas:
             raise ValueError('Capture al menos un producto.')
@@ -187,6 +200,7 @@ class ModeloVales:
         # La consulta de duplicados es informativa en la interfaz.
         cliente = self.cliente(actual)
         revisadas = []
+        costos = {}
         for partida in partidas:
             cantidad = decimal(partida['cantidad'])
             if cantidad <= 0:
@@ -197,6 +211,13 @@ class ModeloVales:
             if (decimal(vigente['precio']) != decimal(partida['precio'])
                     or moneda(vigente['total']) != moneda(partida['total'])):
                 raise ValueError('Cambió el precio del cliente. Vuelva a capturar el producto.')
+            product_id = partida['ProductID']
+            if product_id not in costos:
+                costos[product_id] = self.ultimo_costo(product_id)
+            costo, sin_costo = costos[product_id]
+            vigente['CostPrice'] = costo
+            if sin_costo and product_id not in self.productos_sin_costo:
+                self.productos_sin_costo.append(product_id)
             revisadas.append(vigente)
         total = moneda(sum(decimal(p['total']) for p in revisadas))
         if total <= 0:

@@ -2247,6 +2247,11 @@ class ControladorCaptura:
     def _agregar_partida_tabla(self, partida, document_item_id, tipo_captura, unidad_cayal=0, monto_cayal=0):
 
         partida_agregada = False
+        if self._module_id == self.MODULO_PEDIDOS and (
+                partida.get('DeletedOn') is not None
+                or int(partida.get('ItemProductionStatusModified', 0) or 0) == 3):
+            return
+
         product_id = partida.get('ProductID',0) # esta condicion evita romper el flujo de prorrateo en documentos
         if product_id == 1048:
             self._mensajes_de_error(18)
